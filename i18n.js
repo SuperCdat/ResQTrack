@@ -104,6 +104,14 @@ const I18N = {
     hazard_toast_title: "⚠️ {what} cách {m}m. Vẫn còn chứ?",
     report_sent: "Đã gửi báo cáo.",
     report_failed: "Không gửi được báo cáo.",
+    report_toggle: "Thu gọn / Mở rộng báo cáo sự cố",
+    report_note_placeholder: "Ghi chú ngắn (tùy chọn)...",
+    report_duplicate_warn: "Đã có cảnh báo tương tự ngay gần đây.",
+    hazard_remove: "Gỡ sự cố",
+    hazard_removed: "Đã gỡ sự cố.",
+    hazard_reported_at: "Lúc {time}",
+    hazard_verified_badge: "Đã xác nhận",
+    hazard_list_empty: "Chưa có sự cố nào trong khu vực này.",
   },
   en: {
     doc_title: "ResQTrack - Emergency Dispatch",
@@ -210,6 +218,14 @@ const I18N = {
     hazard_toast_title: "⚠️ {what} {m}m ahead. Still there?",
     report_sent: "Report sent.",
     report_failed: "Could not send report.",
+    report_toggle: "Toggle incident report panel",
+    report_note_placeholder: "Short note (optional)...",
+    report_duplicate_warn: "A similar hazard was just reported nearby.",
+    hazard_remove: "Remove hazard",
+    hazard_removed: "Hazard removed.",
+    hazard_reported_at: "At {time}",
+    hazard_verified_badge: "Verified",
+    hazard_list_empty: "No active hazards in this area.",
   }
 };
 

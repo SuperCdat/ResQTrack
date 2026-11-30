@@ -18,7 +18,6 @@ function ZoomOut() {
 }
 
 function LocateManually() {
-
   locatingmanually = !locatingmanually;
 
   locationRequestId++;
@@ -275,6 +274,14 @@ ambulanceIcon = L.icon({
   tooltipAnchor: [0, 20]
 });
 
+const HAZARD_SVGS = {
+  pothole: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="13" rx="8" ry="4.5"/><path d="M5.5 14.5c1.5 2.5 4 3.5 6.5 3.5s5-1 6.5-3.5"/></svg>`,
+  accident: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>`,
+  flooding: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"/><path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"/></svg>`,
+  debris: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  closure: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>`
+};
+
 const HAZARD_ICONS = {
   pothole: "🕳️",
   accident: "💥",
@@ -285,13 +292,13 @@ const HAZARD_ICONS = {
 
 const hazardIconCache = {};
 function getHazardIcon(type) {
-  const key = HAZARD_ICONS[type] ? type : "pothole";
+  const key = HAZARD_SVGS[type] ? type : "pothole";
   if (!hazardIconCache[key]) {
     hazardIconCache[key] = L.divIcon({
       className: "pothole-marker",
-      html: `<div class="pothole-dot">${HAZARD_ICONS[key]}</div>`,
-      iconSize: [26, 26],
-      iconAnchor: [13, 13]
+      html: `<div class="pothole-dot hazard-${key}">${HAZARD_SVGS[key]}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
     });
   }
   return hazardIconCache[key];
@@ -306,16 +313,19 @@ try {
   if (raw && typeof raw.lat === "number" && typeof raw.lng === "number") savedUserLoc = raw;
 } catch (e) {}
 
-/* ---- Pothole state ---- */
+/* ---- Pothole & hazard state ---- */
 let potholesByProvince = {};
 let potholeMarkers = {};
 let lastPotholeReportAt = 0;
 
 const POTHOLE_NOTIFY_RADIUS_M = 200;
+const POTHOLE_DUPLICATE_RADIUS_M = 25;
 const POTHOLE_VERIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;   // server verifiedAt gate
 const POTHOLE_DISMISS_COOLDOWN_MS = 2 * 60 * 60 * 1000;   // client dismiss gate
-const POTHOLE_REPORT_THROTTLE_MS = 15000;
+const POTHOLE_REPORT_THROTTLE_MS = 10000;
 const POTHOLE_CD_KEY = "resqtrack-pothole-cd";
+const HAZARD_MIN_PIXEL_GAP = 30;
+const HAZARD_SPREAD_RADIUS_PX = 22;
 
 function applyCatalog(dataraw) {
   const bar = document.getElementById("loadbar");
@@ -380,18 +390,9 @@ function loadProvinceData(provinceName) {
 
     let marker = new L.Marker(data[i].pos, {
       title: localizeName(data[i].name),
-      icon: ambulanceIcon
-      
+      icon: ambulanceIcon,
+      zIndexOffset: 500
     });
-
-    const potholeIcon = L.divIcon({
-      className: "pothole-marker",
-      html: '<div class="pothole-dot">🕳️</div>',
-      iconSize: [26, 26],
-      iconAnchor: [13, 13]
-    });
-
-    
 
     marker.provinceName = provinceName;
     marker.ambName = data[i].name;
@@ -416,9 +417,11 @@ function loadProvinceData(provinceName) {
 
   saveLastLocation();
 
-  if (driverUser && typeof window.watchPotholesForProvince === "function") {
+  // Watch hazards for all users in the active province so both drivers and users see them.
+  if (typeof window.watchPotholesForProvince === "function") {
     window.watchPotholesForProvince(provinceName);
   }
+  renderPotholes();
 }
 
 function detectClosestProvince(userLatLng) {
@@ -851,6 +854,13 @@ function refreshMapTexts() {
         : t("popup_manual")
     );
   }
+
+  // Re-render hazard markers/list in the newly selected language.
+  for (const id in potholeMarkers) {
+    map.removeLayer(potholeMarkers[id]);
+    delete potholeMarkers[id];
+  }
+  renderPotholes();
 }
 
 
@@ -886,7 +896,34 @@ function refreshAfterLive() {
   }
 }
 
-/* ================= Pothole reports (driver) ================= */
+/* ================= Pothole & hazard reports ================= */
+
+function ToggleReportDrawer(event) {
+  if (event && event.target.closest && event.target.closest("button, select, input")) return;
+  const panel = document.getElementById("reportmenu");
+  if (!panel) return;
+  panel.classList.toggle("collapsed");
+}
+
+function formatHazardTime(ts) {
+  if (!ts) return "";
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch (e) {
+    return "";
+  }
+}
+
+async function RemoveHazardById(province, id) {
+  if (!driverUser || !province || !id || !window.potholeApi) return;
+  try {
+    await window.potholeApi.remove(province, id);
+    setReportStatus(t("hazard_removed"), "var(--success)");
+  } catch (e) {
+    console.error("Remove hazard failed:", e);
+    setReportStatus(t("report_failed"), "var(--danger)");
+  }
+}
 
 window.onPotholesUpdate = function (province, list) {
   if (province === null) {
@@ -897,14 +934,96 @@ window.onPotholesUpdate = function (province, list) {
   for (const k in potholesByProvince) {
     if (k !== province) delete potholesByProvince[k];
   }
-  potholesByProvince[province] = list;
+  potholesByProvince[province] = Array.isArray(list) ? list : [];
   renderPotholes();
 };
+
+function renderHazardList(province, list) {
+  const box = document.getElementById("hazardList");
+  if (!box) return;
+  box.replaceChildren();
+
+  if (!driverUser) return;
+
+  if (!list.length) {
+    const empty = document.createElement("div");
+    empty.className = "pothole-status";
+    empty.textContent = t("hazard_list_empty");
+    box.appendChild(empty);
+    return;
+  }
+
+  list.slice().reverse().forEach((p) => {
+    const row = document.createElement("div");
+    row.className = "hazard-item";
+
+    const info = document.createElement("div");
+    info.className = "hazard-item-info";
+    info.onclick = () => {
+      if (typeof p.lat === "number" && typeof p.lng === "number" && map) {
+        map.panTo([p.lat, p.lng]);
+      }
+    };
+
+    const title = document.createElement("div");
+    title.className = "hazard-item-title";
+    title.textContent = `${HAZARD_ICONS[p.type] || "⚠️"} ${hazardLabel(p.type)}`;
+
+    const meta = document.createElement("div");
+    meta.className = "hazard-item-meta";
+    const timeStr = formatHazardTime(p.reportedAt);
+    meta.textContent = [timeStr ? t("hazard_reported_at", { time: timeStr }) : "", p.note || ""]
+      .filter(Boolean)
+      .join(" · ");
+
+    info.append(title, meta);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "hazard-del-btn";
+    delBtn.textContent = "✕";
+    delBtn.title = t("hazard_remove");
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      RemoveHazardById(province, p.id);
+    };
+
+    row.append(info, delBtn);
+    box.appendChild(row);
+  });
+}
+
+function getSpreadHazardLatLng(lat, lng, placedPoints) {
+  const baseLatLng = L.latLng(lat, lng);
+  const basePt = map.latLngToLayerPoint(baseLatLng);
+
+  const tooClose = placedPoints.some((pt) => {
+    const dx = pt.x - basePt.x;
+    const dy = pt.y - basePt.y;
+    return Math.hypot(dx, dy) < HAZARD_MIN_PIXEL_GAP;
+  });
+
+  if (!tooClose) {
+    placedPoints.push(basePt);
+    return baseLatLng;
+  }
+
+  const idx = placedPoints.length;
+  const angle = idx * 2.399963229728653; // golden angle for even radial separation
+  const offsetPt = L.point(
+    basePt.x + Math.cos(angle) * HAZARD_SPREAD_RADIUS_PX,
+    basePt.y + Math.sin(angle) * HAZARD_SPREAD_RADIUS_PX
+  );
+
+  placedPoints.push(offsetPt);
+  return map.layerPointToLatLng(offsetPt);
+}
 
 function renderPotholes() {
   if (typeof map === "undefined" || !map) return;
 
-  const list = potholesByProvince[currentProvince] || [];
+  const province = potholeProvinceForReport();
+  const list = (province && potholesByProvince[province]) || [];
   const keep = new Set(list.map((p) => p.id));
 
   for (const id in potholeMarkers) {
@@ -914,18 +1033,78 @@ function renderPotholes() {
     }
   }
 
+  const placedPoints = [];
+
   list.forEach((p) => {
     if (typeof p.lat !== "number" || typeof p.lng !== "number") return;
-    if (potholeMarkers[p.id]) return;
-    const m = L.marker([p.lat, p.lng], { icon: getHazardIcon(p.type), interactive: false });
+
+    const displayLatLng = getSpreadHazardLatLng(p.lat, p.lng, placedPoints);
+
+    if (potholeMarkers[p.id]) {
+      potholeMarkers[p.id].setLatLng(displayLatLng);
+      potholeMarkers[p.id].setIcon(getHazardIcon(p.type));
+      return;
+    }
+
+    const m = L.marker(displayLatLng, {
+      icon: getHazardIcon(p.type),
+      interactive: true,
+      zIndexOffset: 200
+    });
+
+    const popupWrap = document.createElement("div");
+    const strong = document.createElement("strong");
+    strong.textContent = `${HAZARD_ICONS[p.type] || "⚠️"} ${hazardLabel(p.type)}`;
+    popupWrap.appendChild(strong);
+
+    if (p.note) {
+      const noteEl = document.createElement("div");
+      noteEl.textContent = p.note;
+      popupWrap.appendChild(noteEl);
+    }
+
+    const timeStr = formatHazardTime(p.reportedAt);
+    if (timeStr) {
+      const metaEl = document.createElement("div");
+      metaEl.style.fontSize = "11px";
+      metaEl.style.opacity = "0.75";
+      metaEl.textContent = t("hazard_reported_at", { time: timeStr });
+      popupWrap.appendChild(metaEl);
+    }
+
+    // Only signed-in drivers can remove hazards from the map.
+    if (driverUser) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "text-btn";
+      delBtn.style.padding = "4px 8px";
+      delBtn.style.marginTop = "6px";
+      delBtn.textContent = t("hazard_remove");
+      delBtn.onclick = () => {
+        RemoveHazardById(province, p.id);
+        m.closePopup();
+      };
+      popupWrap.appendChild(delBtn);
+    }
+
+    m.bindPopup(popupWrap);
     m.addTo(map);
     potholeMarkers[p.id] = m;
   });
+
+  renderHazardList(province, list);
 }
 
+map.on("zoomend", () => {
+  renderPotholes();
+});
+
 function potholeProvinceForReport() {
-  const el = document.getElementById("driverProvince");
-  return (el && el.value) || currentProvince;
+  if (driverUser) {
+    const el = document.getElementById("driverProvince");
+    if (el && el.value) return el.value;
+  }
+  return currentProvince;
 }
 
 function setReportStatus(text, color = "var(--subtext)") {
@@ -943,12 +1122,27 @@ async function ReportAtCurrentPos(type) {
   if (!province) return;
   if (!Array.isArray(simulatedPos) || simulatedPos.length < 2) return;
 
+  const hazardType = type || "pothole";
+  const existing = potholesByProvince[province] || [];
+  const here = L.latLng(simulatedPos[0], simulatedPos[1]);
+  const hasDuplicate = existing.some((p) => {
+    if (p.type !== hazardType || typeof p.lat !== "number" || typeof p.lng !== "number") return false;
+    return here.distanceTo(L.latLng(p.lat, p.lng)) <= POTHOLE_DUPLICATE_RADIUS_M;
+  });
+
+  if (hasDuplicate) {
+    setReportStatus(t("report_duplicate_warn"), "var(--accent)");
+    return;
+  }
+
+  const noteInput = document.getElementById("hazardNote");
+  const noteText = noteInput ? noteInput.value.trim() : "";
+
   lastPotholeReportAt = Date.now();
 
   try {
-    await window.potholeApi.report(
-      province, simulatedPos[0], simulatedPos[1], "", type || "pothole"
-    );
+    await window.potholeApi.report(province, simulatedPos[0], simulatedPos[1], noteText, hazardType);
+    if (noteInput) noteInput.value = "";
     setReportStatus(t("report_sent"), "var(--success)");
   } catch (e) {
     console.error("Report failed:", e);
@@ -1013,6 +1207,15 @@ let simulatedPos = [10.38399, 105.43734];
 let driverUser = null;              // Firebase Auth user while a driver is signed in
 let driverPublishedProvince = null; // province whose live/ node currently holds this driver
 
+let followDriverMap = true;
+let userPannedMap = false;
+
+if (typeof map !== "undefined" && map) {
+  map.on("dragstart", () => {
+    if (driverUser) userPannedMap = true;
+  });
+}
+
 const PROVINCE_CENTERS = {
   "Cần Thơ": [10.034185, 105.72255],
   "Hồ Chí Minh": [10.776889, 106.700806],
@@ -1058,6 +1261,8 @@ function startDriverGpsWatch() {
   }
 
   stopDriverGpsWatch();
+  followDriverMap = true;
+  userPannedMap = false;
   setDriverMsg("Đang theo dõi vị trí thực tế của bạn...", "var(--success)");
 
   let firstFix = true;
@@ -1074,18 +1279,22 @@ function startDriverGpsWatch() {
 
       simulatedPos = [lat, lng];
 
-      if (firstFix && typeof map !== "undefined" && map) {
-        // Zoom to the driver once per sign-in so they can see their own car.
-        map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
-      }
-
-      if (firstFix || moved) {
+      if (firstFix) {
         firstFix = false;
+        userPannedMap = false;
+        followDriverMap = true;
         UpdateDriverStatus(false);
-        setDriverMsg(
-          moved ? "Đang di chuyển theo GPS thực tế..." : "Đang đứng yên tại vị trí thực tế.",
-          "var(--success)"
-        );
+        if (typeof map !== "undefined" && map) {
+          // Zoom to the driver once per sign-in so they can see their own car.
+          map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
+        }
+        setDriverMsg("Đang đứng yên tại vị trí thực tế.", "var(--success)");
+      } else if (moved) {
+        UpdateDriverStatus(false);
+        if (followDriverMap && !userPannedMap && typeof map !== "undefined" && map) {
+          map.panTo(simulatedPos, { animate: true, duration: 0.4 });
+        }
+        setDriverMsg("Đang di chuyển theo GPS thực tế...", "var(--success)");
       }
     },
     (err) => {
@@ -1267,7 +1476,7 @@ window.onDriverAuthChanged = async function (user) {
     driverPublishedProvince = null;
     stopDriverGpsWatch();
     document.body.classList.remove("driver-mode");
-    if (window.watchPotholesForProvince) window.watchPotholesForProvince(null);
+    renderPotholes();
     return;
   }
 
@@ -1290,9 +1499,10 @@ window.onDriverAuthChanged = async function (user) {
   document.body.classList.add("driver-mode");
   startDriverGpsWatch();
   UpdateDriverStatus(false);
-  if (window.watchPotholesForProvince && currentProvince) {
-    window.watchPotholesForProvince(currentProvince);
+  if (window.watchPotholesForProvince) {
+    window.watchPotholesForProvince(potholeProvinceForReport() || currentProvince);
   }
+  renderPotholes();
 };
 
 function syncDriverCarToState(province, car) {
@@ -1330,6 +1540,8 @@ function UpdateDriverStatus(shouldPan = false) {
 
   if (shouldPan && PROVINCE_CENTERS[province]) {
     simulatedPos = [...PROVINCE_CENTERS[province]];
+    userPannedMap = false;
+    followDriverMap = true;
     if (typeof map !== "undefined" && map && typeof map.panTo === "function") {
       map.panTo(simulatedPos);
     }
@@ -1362,7 +1574,6 @@ function UpdateDriverStatus(shouldPan = false) {
       status: car.status,
       care: car.care
     });
-    
   }
 
   if (driverGpsWatchId !== null) return;
@@ -1385,6 +1596,8 @@ function PublishDriverNow() {
   }
 
   const finishPublish = () => {
+    userPannedMap = false;
+    followDriverMap = true;
     UpdateDriverStatus(false);
     if (typeof map !== "undefined" && map && typeof map.panTo === "function") {
       map.panTo(simulatedPos);
@@ -1541,6 +1754,9 @@ function onCareChanged() {
         saveDriverProfile();
       }
       UpdateDriverStatus(id === "driverProvince");
+      if (id === "driverProvince" && typeof window.watchPotholesForProvince === "function") {
+        window.watchPotholesForProvince(potholeProvinceForReport() || currentProvince);
+      }
     });
   });
 })();

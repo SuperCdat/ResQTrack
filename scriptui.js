@@ -411,16 +411,29 @@ function showPotholeVerifyToast(province, pothole, distanceM) {
   if (activePotholeToast && activePotholeToast.dataset.pid === pothole.id) return;
   dismissPotholeToast();
 
+  if (navigator.vibrate) {
+    try { navigator.vibrate([120, 60, 120]); } catch (e) {}
+  }
+
   const toast = document.createElement("div");
   toast.className = "pothole-toast";
   toast.dataset.pid = pothole.id;
 
   const title = document.createElement("div");
   title.className = "pt-title";
-    title.textContent = t("hazard_toast_title", {
+  title.textContent = t("hazard_toast_title", {
     what: hazardLabel(pothole.type),
     m: distanceM
   });
+
+  toast.appendChild(title);
+
+  if (pothole.note) {
+    const note = document.createElement("div");
+    note.className = "pt-sub";
+    note.textContent = pothole.note;
+    toast.appendChild(note);
+  }
 
   const actions = document.createElement("div");
   actions.className = "pt-actions";
@@ -438,7 +451,7 @@ function showPotholeVerifyToast(province, pothole, distanceM) {
   const fixed = document.createElement("button");
   fixed.type = "button";
   fixed.className = "action-btn";
-  fixed.style.height = "32px";
+  fixed.style.height = "38px";
   fixed.style.padding = "0 14px";
   fixed.textContent = t("pothole_fixed");
   fixed.onclick = async () => {
@@ -457,14 +470,14 @@ function showPotholeVerifyToast(province, pothole, distanceM) {
   };
 
   actions.append(still, fixed, close);
-  toast.append(title, actions);
+  toast.appendChild(actions);
   document.body.appendChild(toast);
   activePotholeToast = toast;
 
   toast._timer = setTimeout(() => {
     setPotholeCooldown(pothole.id);
     dismissPotholeToast();
-  }, 20000);
+  }, 35000);
 }
 
 function dismissPotholeToast() {
