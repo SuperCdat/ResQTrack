@@ -480,9 +480,6 @@ body.dark-mode .call-action-btn { color: #202124; }
   .auth-dialog { border-radius: 24px; }
 }
 
-
-
-
 .leaflet-container .leaflet-control-attribution,
 .leaflet-bottom.leaflet-right .leaflet-control-attribution,
 .leaflet-control-attribution {
@@ -513,13 +510,30 @@ body.pothole-placing #map { cursor: crosshair; }
 /* ---------- Pothole map marker ---------- */
 .pothole-marker { background: transparent; border: none; }
 .pothole-dot {
-  width: 26px; height: 26px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 15px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   border-radius: 50%;
-  background: #fbbc04;
-  border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  background: #f9ab00;
+  color: #202124;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.pothole-dot svg {
+  display: block;
+  flex-shrink: 0;
+}
+.pothole-dot.hazard-flooding {
+  background: #1a73e8;
+  color: #ffffff;
+}
+.pothole-dot.hazard-accident,
+.pothole-dot.hazard-closure {
+  background: #d93025;
+  color: #ffffff;
 }
 
 /* ---------- Pothole verify toast ---------- */
@@ -533,19 +547,23 @@ body.pothole-placing #map { cursor: crosshair; }
   max-width: 92vw;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 8px;
+  padding: 16px;
   background: var(--panel);
-  border-left: 4px solid #fbbc04;
+  border-left: 6px solid #ea4335;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
-.pothole-toast .pt-title { font-size: 14px; font-weight: 500; color: var(--text); }
-.pothole-toast .pt-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.pothole-toast .pt-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.pothole-toast .pt-sub { font-size: 12px; color: var(--subtext); }
+.pothole-toast .pt-actions { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin-top: 2px; }
+.pothole-toast .pt-actions .action-btn,
+.pothole-toast .pt-actions .text-btn {
+  min-height: 38px;
+  font-weight: 600;
+}
 
-/* ---------- Mobile: fold menu into driver sheet ---------- */
 @media (max-width: 768px) {
-  
   .pothole-toast { top: calc(12px + var(--safe-top)); }
 }
 
@@ -553,12 +571,6 @@ body.pothole-placing #map { cursor: crosshair; }
 .osm-dark {
   filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(1.05) saturate(0.75);
 }
-
-/* ---------- Pothole report section (inside driver menu) ---------- */
-.pothole-box { margin-top: 16px; }
-.pothole-report-btn { width: 100%; height: 36px; padding: 0 14px; font-size: 13px; box-shadow: none; }
-.pothole-status { min-height: 0; margin: 8px 0 0; font-size: 12px; color: var(--subtext); }
-.pothole-status:empty { margin: 0; display: none; }
 
 /* ---------- Satellite save button + offline badge ---------- */
 #savesatbtn { font-size: 16px; }
@@ -583,4 +595,146 @@ body.satellite-active.satellite-offline::after {
 body.dark-mode.satellite-active.satellite-offline::after {
   background: rgba(232, 234, 237, 0.95);
   color: #202124;
+}
+
+/* ---------- Incident report menu (driver, right side — placed below map-hud-controls) ---------- */
+#reportmenu {
+  position: absolute;
+  z-index: 1002;
+  right: 16px;
+  top: calc(242px + var(--safe-top));
+  width: 224px;
+  max-height: calc(100% - 270px - var(--safe-bottom));
+  overflow-y: auto;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+body.driver-mode #reportmenu { display: flex; }
+
+#reportmenu .report-header {
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+}
+#reportmenu .brand h2 { font-size: 13px; font-weight: 600; }
+#reportmenu .drawer-chevron { display: inline-flex; }
+#reportmenu.collapsed .drawer-chevron { transform: rotate(180deg); }
+#reportmenu.collapsed .report-body { display: none; }
+
+.report-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-note-field { margin-top: 4px; }
+.report-note-field input {
+  height: 36px;
+  font-size: 13px;
+}
+.report-note-field label {
+  top: 9px;
+  font-size: 12px;
+}
+.report-note-field input:focus + label,
+.report-note-field input:not(:placeholder-shown) + label {
+  top: -7px;
+  font-size: 11px;
+}
+
+.report-box {
+  min-width: 0;
+  margin: 0;
+  padding: 2px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.report-box legend {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--subtext);
+}
+.report-select {
+  width: 100%;
+  height: 30px;
+  margin: 6px 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.report-select option { background: var(--panel); color: var(--text); }
+.report-btn {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.hazard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.hazard-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 11px;
+}
+.hazard-item-info {
+  min-width: 0;
+  cursor: pointer;
+}
+.hazard-item-title {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hazard-item-meta {
+  color: var(--subtext);
+  font-size: 10px;
+}
+.hazard-del-btn {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hazard-del-btn:hover { background: var(--card-hover); }
+
+.report-status { min-height: 0; margin: 0; font-size: 11px; color: var(--subtext); }
+.report-status:empty { display: none; }
+
+@media (max-width: 768px) {
+  #reportmenu {
+    right: 12px;
+    top: calc(242px + var(--safe-top));
+    width: 184px;
+    max-height: calc(100dvh - 340px - var(--safe-bottom));
+  }
 }
