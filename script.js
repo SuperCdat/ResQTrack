@@ -275,12 +275,27 @@ ambulanceIcon = L.icon({
   tooltipAnchor: [0, 20]
 });
 
-const potholeIcon = L.divIcon({
-  className: "pothole-marker",
-  html: '<div class="pothole-dot">🕳️</div>',
-  iconSize: [26, 26],
-  iconAnchor: [13, 13]
-});
+const HAZARD_ICONS = {
+  pothole: "🕳️",
+  accident: "💥",
+  flooding: "🌊",
+  debris: "⚠️",
+  closure: "🚧"
+};
+
+const hazardIconCache = {};
+function getHazardIcon(type) {
+  const key = HAZARD_ICONS[type] ? type : "pothole";
+  if (!hazardIconCache[key]) {
+    hazardIconCache[key] = L.divIcon({
+      className: "pothole-marker",
+      html: `<div class="pothole-dot">${HAZARD_ICONS[key]}</div>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
+    });
+  }
+  return hazardIconCache[key];
+}
 
 let currentProvince = null;
 
@@ -902,17 +917,10 @@ function renderPotholes() {
   list.forEach((p) => {
     if (typeof p.lat !== "number" || typeof p.lng !== "number") return;
     if (potholeMarkers[p.id]) return;
-    const m = L.marker([p.lat, p.lng], { icon: potholeIcon, interactive: false });
+    const m = L.marker([p.lat, p.lng], { icon: getHazardIcon(p.type), interactive: false });
     m.addTo(map);
     potholeMarkers[p.id] = m;
   });
-}
-
-function setPotholeMsg(text, color = "var(--subtext)") {
-  const el = document.querySelector(".pothole-status");
-  if (!el) return;
-  el.textContent = text || "";
-  el.style.color = color;
 }
 
 function potholeProvinceForReport() {
@@ -920,25 +928,37 @@ function potholeProvinceForReport() {
   return (el && el.value) || currentProvince;
 }
 
-async function reportPotholeAt(province, lat, lng) {
-  if (!window.potholeApi || !driverUser) return;
-  try {
-    await window.potholeApi.report(province, lat, lng);
-    setPotholeMsg(t("pothole_reported"), "var(--success)");
-  } catch (e) {
-    console.error("Pothole report failed:", e);
-    setPotholeMsg(t("pothole_report_failed"), "var(--danger)");
-  }
+function setReportStatus(text, color = "var(--subtext)") {
+  const el = document.querySelector(".report-status");
+  if (!el) return;
+  el.textContent = text || "";
+  el.style.color = color;
 }
 
-function PotholeReportHere() {
+async function ReportAtCurrentPos(type) {
   if (!driverUser) return;
   if (Date.now() - lastPotholeReportAt < POTHOLE_REPORT_THROTTLE_MS) return;
+
   const province = potholeProvinceForReport();
   if (!province) return;
   if (!Array.isArray(simulatedPos) || simulatedPos.length < 2) return;
+
   lastPotholeReportAt = Date.now();
-  reportPotholeAt(province, simulatedPos[0], simulatedPos[1]);
+
+  try {
+    await window.potholeApi.report(
+      province, simulatedPos[0], simulatedPos[1], "", type || "pothole"
+    );
+    setReportStatus(t("report_sent"), "var(--success)");
+  } catch (e) {
+    console.error("Report failed:", e);
+    setReportStatus(t("report_failed"), "var(--danger)");
+  }
+}
+
+function ReportHazardAtCurrentPos() {
+  const sel = document.getElementById("hazardType");
+  ReportAtCurrentPos(sel ? sel.value : "debris");
 }
 
 function getPotholeCooldowns() {

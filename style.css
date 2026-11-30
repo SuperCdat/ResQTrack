@@ -554,11 +554,7 @@ body.pothole-placing #map { cursor: crosshair; }
   filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(1.05) saturate(0.75);
 }
 
-/* ---------- Pothole report section (inside driver menu) ---------- */
-.pothole-box { margin-top: 16px; }
-.pothole-report-btn { width: 100%; height: 36px; padding: 0 14px; font-size: 13px; box-shadow: none; }
-.pothole-status { min-height: 0; margin: 8px 0 0; font-size: 12px; color: var(--subtext); }
-.pothole-status:empty { margin: 0; display: none; }
+
 
 /* ---------- Satellite save button + offline badge ---------- */
 #savesatbtn { font-size: 16px; }
@@ -583,4 +579,69 @@ body.satellite-active.satellite-offline::after {
 body.dark-mode.satellite-active.satellite-offline::after {
   background: rgba(232, 234, 237, 0.95);
   color: #202124;
+}
+/* ---------- Incident report menu (driver, right side) ---------- */
+#reportmenu {
+  position: absolute;
+  z-index: 1002;
+  right: 16px;
+  top: calc(200px + var(--safe-top));
+  width: 200px;
+  max-height: calc(100% - 340px - var(--safe-bottom));
+  overflow-y: auto;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+body.driver-mode #reportmenu { display: flex; }
+
+#reportmenu .panel-header { margin: 0; }
+#reportmenu .brand h2 { font-size: 13px; font-weight: 500; }
+
+.report-box {
+  min-width: 0;
+  margin: 0;
+  padding: 2px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.report-box legend {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--subtext);
+}
+.report-select {
+  width: 100%;
+  height: 30px;
+  margin: 6px 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.report-select option { background: var(--panel); color: var(--text); }
+.report-btn {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  box-shadow: none;
+}
+.report-status { min-height: 0; margin: 0; font-size: 11px; color: var(--subtext); }
+.report-status:empty { display: none; }
+
+@media (max-width: 768px) {
+  #reportmenu {
+    right: 12px;
+    top: calc(200px + var(--safe-top));
+    width: 170px;
+  }
 }

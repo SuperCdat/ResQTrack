@@ -296,18 +296,19 @@ let potholesRef = null;
 let potholesProvince = null;
 
 window.potholeApi = {
-  async report(province, lat, lng, note = "") {
+  async report(province, lat, lng, note = "", type = "pothole") {
     const user = auth.currentUser;
     if (!user) throw new Error("not signed in");
     const id = `p_${Date.now()}_${user.uid.slice(-6)}`;
     await set(ref(rtdb, `potholes/${province}/${id}`), {
-      lat,
-      lng,
-      reportedBy: user.uid,
-      reportedAt: Date.now(),
-      note: note || "",
-      verifiedAt: 0,
-      verifiedBy: ""
+        lat,
+        lng,
+        type,
+        reportedBy: user.uid,
+        reportedAt: Date.now(),
+        note: note || "",
+        verifiedAt: 0,
+        verifiedBy: ""
     });
     return id;
   },

@@ -103,12 +103,34 @@
       <button type="button" onclick="PublishDriverNow()" class="action-btn" data-i18n="btn_publish">📡 Cập nhật lên hệ thống</button>
     </div>
     <p id="driverStatusMsg" class="driver-status-msg"></p>
-    <fieldset class="care-box pothole-box">
-      <legend data-i18n="pothole_title">Báo cáo ổ gà</legend>
-      <button type="button" class="action-btn pothole-report-btn" onclick="PotholeReportHere()" data-i18n="pothole_report_here">📍 Báo cáo tại đây</button>
-      <p class="pothole-status"></p>
-    </fieldset>
   </aside>
+  
+  <!-- Incident report menu (driver only, right side) -->
+    <aside id="reportmenu">
+    <div class="panel-header">
+        <div class="brand">
+        <h2 data-i18n="report_title">Báo cáo sự cố</h2>
+        </div>
+    </div>
+    
+    <fieldset class="report-box">
+        <legend data-i18n="hazard_pothole">Ổ gà</legend>
+        <button type="button" class="action-btn report-btn" onclick="ReportAtCurrentPos('pothole')" data-i18n="hazard_report_here">📍 Báo cáo tại đây</button>
+    </fieldset>
+    
+    <fieldset class="report-box">
+        <legend data-i18n="report_hazard_title">Nguy hiểm khác</legend>
+        <select id="hazardType" class="report-select">
+        <option value="accident" data-i18n="hazard_accident">Tai nạn</option>
+        <option value="flooding" data-i18n="hazard_flooding">Ngập nước</option>
+        <option value="debris" data-i18n="hazard_debris">Vật cản</option>
+        <option value="closure" data-i18n="hazard_closure">Đường đóng</option>
+        </select>
+        <button type="button" class="action-btn report-btn" onclick="ReportHazardAtCurrentPos()" data-i18n="hazard_report_here">📍 Báo cáo tại đây</button>
+    </fieldset>
+    
+    <p class="report-status"></p>
+    </aside>
 
   <div class="map-hud-controls">
     <button id="langtoggle" type="button" onclick="ToggleLanguage()" title="Switch language">EN</button>

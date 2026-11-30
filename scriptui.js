@@ -9,6 +9,17 @@ const CARE_ICONS = {
     splint: "🦴"
 };
 
+function hazardLabel(type) {
+  const key = {
+    pothole: "hazard_pothole",
+    accident: "hazard_accident",
+    flooding: "hazard_flooding",
+    debris: "hazard_debris",
+    closure: "hazard_closure"
+  }[type] || "hazard_pothole";
+  return t(key);
+}
+
 const CARE_NOTES_SOURCE_LANG = "vi";
 
 const careNotesCache = {};
@@ -406,7 +417,10 @@ function showPotholeVerifyToast(province, pothole, distanceM) {
 
   const title = document.createElement("div");
   title.className = "pt-title";
-  title.textContent = t("pothole_toast_title", { m: distanceM });
+    title.textContent = t("hazard_toast_title", {
+    what: hazardLabel(pothole.type),
+    m: distanceM
+  });
 
   const actions = document.createElement("div");
   actions.className = "pt-actions";
