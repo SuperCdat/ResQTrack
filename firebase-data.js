@@ -105,6 +105,8 @@ let liveProvince = null;
 let liveRef = null;
 
 function syncRemoteDriverNode(province, id, payload) {
+  if (typeof window.getDriverId === "function" && window.getDriverId() === id) return;
+
   if (!payload || typeof payload.lat !== "number" || typeof payload.lng !== "number") return;
   if (typeof globalTransportData === "undefined" || !globalTransportData) return;
 
@@ -275,6 +277,12 @@ window.callApi = {
   },
   async clearCall(ambulanceId) {
     await remove(ref(rtdb, `calls/${ambulanceId}`));
+  },
+  async saveCallHistory(uid, callId, entry) {
+    await set(ref(rtdb, `drivers/${uid}/callHistory/${callId}`), entry);
+  },
+  async updateCallHistory(uid, callId, patch) {
+    await update(ref(rtdb, `drivers/${uid}/callHistory/${callId}`), patch);
   }
 };
 
@@ -282,6 +290,18 @@ window.watchCall = (ambulanceId, cb) => {
   if (!ambulanceId) return () => {};
   const r = ref(rtdb, `calls/${ambulanceId}`);
   const handler = (snap) => cb(snap.val());
+  onValue(r, handler);
+  return () => off(r, "value", handler);
+};
+
+window.watchCallHistory = (uid, cb) => {
+  if (!uid) return () => {};
+  const r = ref(rtdb, `drivers/${uid}/callHistory`);
+  const handler = (snap) => {
+    const data = snap.val() || {};
+    const list = Object.entries(data).map(([id, v]) => ({ id, ...v }));
+    cb(list);
+  };
   onValue(r, handler);
   return () => off(r, "value", handler);
 };

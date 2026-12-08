@@ -82,10 +82,12 @@ body.satellite-active #map { background: #000 !important; }
 .leaflet-tooltip.own-amb-tooltip {
   color: var(--accent) !important;
   border-color: var(--accent) !important;
-  background: var(--accent-soft) !important;
+  background: var(--panel) !important;
   font-weight: 700;
 }
-
+body:not(.dark-mode) .leaflet-tooltip.own-amb-tooltip {
+  background: var(--accent-soft) !important;
+}
 
 .load-bar {
   position: fixed;
@@ -569,7 +571,7 @@ body.pothole-placing #map { cursor: crosshair; }
 
 
 .osm-dark {
-  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(1.05) saturate(0.75);
+  filter: invert(1) hue-rotate(180deg) brightness(1.8) contrast(0.95) saturate(0.5);
 }
 
 
@@ -577,7 +579,7 @@ body.pothole-placing #map { cursor: crosshair; }
 #savesatbtn:disabled { opacity: 0.5; cursor: wait; }
 
 body.satellite-active.satellite-offline::after {
-  content: "📡 Offline — showing saved satellite areas only";
+  content: "Offline — showing saved satellite areas only";
   position: fixed;
   z-index: 2500;
   left: 50%;
@@ -738,3 +740,146 @@ body.driver-mode #reportmenu { display: flex; }
     max-height: calc(100dvh - 340px - var(--safe-bottom));
   }
 }
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 1.25em;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  vertical-align: middle;
+}
+
+.call-actions { display: flex; gap: 8px; align-items: stretch; margin-top: 10px; }
+
+#call-system-btn {
+  flex: 1 1 auto; width: auto; margin: 0; cursor: pointer; font: inherit;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 11px 14px; border: 0; border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
+  color: #fff; font-weight: 600; letter-spacing: .2px;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, .28);
+  transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+}
+#call-system-btn:hover  { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(37,99,235,.34); filter: brightness(1.05); }
+#call-system-btn:active { transform: translateY(0);    box-shadow: 0 4px 10px rgba(37,99,235,.28); }
+
+#ambinfobox #call-btn {
+  flex: 0 0 auto; width: auto; margin: 0; padding: 11px 14px; border-radius: 12px;
+}
+
+.incoming-call-panel {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 1200;
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+}
+.incoming-call-panel[hidden] { display: none; }
+.incoming-call-panel h2 { margin: 0 0 6px; font-size: 15px; }
+.incoming-call-info { margin: 0 0 12px; font-size: 13px; opacity: .85; }
+.incoming-call-actions .action-btn { width: 100%; }
+.file-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.file-field .file-label { font-size: 13px; opacity: .8; }
+.file-field input[type=file] { font-size: 13px; padding: 6px 0; }
+.driver-complete-btn {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 1260;
+  padding: 14px 22px;
+  border: 0; border-radius: 999px;
+  background: #ef4444; color: #fff;
+  font-weight: 700; font-size: 15px;
+  box-shadow: 0 10px 24px rgba(239,68,68,.38);
+  cursor: pointer;
+  max-width: calc(100vw - 24px);
+}
+.driver-complete-btn[hidden] { display: none; }
+.driver-complete-btn.confirming {
+  background: #b91c1c;
+  animation: pulseConfirmTopRight 1.2s ease-in-out infinite;
+}
+@keyframes pulseConfirmTopRight {
+  0%, 100% { box-shadow: 0 10px 24px rgba(185,28,28,.38); }
+  50%      { box-shadow: 0 10px 32px rgba(185,28,28,.68); }
+}
+
+.incoming-call-callback {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin: 0 0 12px; padding: 8px 12px; border-radius: 10px;
+  background: var(--accent-soft); color: var(--accent);
+  text-decoration: none; font-weight: 600; font-size: 13px;
+}
+.incoming-call-callback[hidden] { display: none; }
+
+#authForm.auth-dialog {
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.auth-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.08);
+  color: #16a34a;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+    .file-picker {
+  position: relative;
+  display: block;
+  border: 2px dashed rgba(37, 99, 235, 0.32);
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.04);
+  min-height: 140px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color .2s ease, background .2s ease;
+}
+.file-picker:hover { border-color: rgba(37, 99, 235, 0.65); background: rgba(37, 99, 235, 0.08); }
+.file-picker.has-file { border-style: solid; border-color: rgba(37, 99, 235, 0.4); }
+
+.file-input {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; z-index: 2;
+}
+
+.file-placeholder {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 16px; text-align: center;
+  color: #2563eb; font-size: 13px; font-weight: 500;
+  pointer-events: none;
+}
+.file-placeholder[hidden] { display: none; }
+.file-placeholder svg { opacity: .75; }
+
+.file-preview { display: block; width: 100%; height: 140px; }
+.file-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.file-preview[hidden] { display: none; }
+
+.call-history-list { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; padding-top: 4px; }
+.call-history-list:empty { display: none; }
+.call-history-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-size: 12px; }
+.call-history-phone { font-weight: 600; color: var(--accent); text-decoration: none; }
+.call-history-phone:hover { text-decoration: underline; }
+.call-history-meta { color: var(--subtext); font-size: 11px; }

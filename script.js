@@ -83,10 +83,11 @@ function ambulanceTooltipHtml(provinceName, name) {
 let mapOptions = {
   center: [10.38399, 105.43734],
   zoom: 10,
+  minZoom: 7,
   zoomControl: false,
 };
 
-let map = L.map("map", mapOptions);
+let map = new L.map("map", mapOptions);
 
 
 const OSM_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -154,6 +155,7 @@ cartoLayer.addTo(map);
 
 function ToggleSatellite() {
   const btn = document.getElementById("satellitetoggle");
+  const icon = document.getElementById("satelliteicon");
 
   if (activeBase === "osm") {
     if (cartoLayer && map.hasLayer(cartoLayer)) map.removeLayer(cartoLayer);
@@ -164,10 +166,8 @@ function ToggleSatellite() {
     activeBase = "satellite";
     document.body.classList.add("satellite-active");
 
-    if (btn) {
-      btn.textContent = "🗺️";
-      btn.title = t("tt_map");
-    }
+    if (icon) icon.textContent = "map";
+    if (btn) btn.title = t("tt_map");
   } else {
     map.removeLayer(esriImageryLayer);
     map.removeLayer(satelliteLabelsLayer);
@@ -180,10 +180,8 @@ function ToggleSatellite() {
     activeBase = "osm";
     document.body.classList.remove("satellite-active");
 
-    if (btn) {
-      btn.textContent = "🛰️";
-      btn.title = t("tt_satellite");
-    }
+    if (icon) icon.textContent = "satellite_alt";
+    if (btn) btn.title = t("tt_satellite");
   }
 
   updateSatSaveButton();
@@ -325,11 +323,11 @@ const HAZARD_SVGS = {
 };
 
 const HAZARD_ICONS = {
-  pothole: "🕳️",
-  accident: "💥",
-  flooding: "🌊",
-  debris: "⚠️",
-  closure: "🚧"
+  pothole: "radio_button_unchecked",
+  accident: "bolt",
+  flooding: "water",
+  debris: "warning",
+  closure: "block"
 };
 
 const hazardIconCache = {};
@@ -367,7 +365,7 @@ const POTHOLE_DUPLICATE_RADIUS_M = 25;
 const POTHOLE_VERIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const POTHOLE_DISMISS_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 const POTHOLE_TOAST_REPEAT_MS = 60 * 1000;
-const POTHOLE_REPORT_THROTTLE_MS = 10000;
+const POTHOLE_REPORT_THROTTLE_MS = 3000;
 const POTHOLE_CD_KEY = "resqtrack-pothole-cd";
 const HAZARD_MIN_PIXEL_GAP = 30;
 const HAZARD_SPREAD_RADIUS_PX = 22;
@@ -710,9 +708,8 @@ const THEME_KEY = "resqtrack-theme";
 
 function ToggleTheme() {
   const isDark = document.body.classList.toggle("dark-mode");
-  const btn = document.getElementById("themetoggle");
-
-  if (btn) btn.textContent = isDark ? "☀️" : "🌙";
+  const icon = document.getElementById("themeicon");
+  if (icon) icon.textContent = isDark ? "light_mode" : "dark_mode";
 
   applyVectorTheme(isDark);
 
@@ -729,8 +726,8 @@ function ToggleTheme() {
     if (localStorage.getItem(THEME_KEY) === "dark") {
       document.body.classList.add("dark-mode");
       applyVectorTheme(true);
-      const btn = document.getElementById("themetoggle");
-      if (btn) btn.textContent = "☀️";
+      const icon = document.getElementById("themeicon");
+      if (icon) icon.textContent = "light_mode";
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute("content", "#202124");
     }
@@ -866,12 +863,13 @@ function calculateAllAmbulancesETA(ambulanceData, preserveSelection = false) {
 }
 
 const HAZARD_PENALTIES = {
-  closure: 15,
-  accident: 6,
-  flooding: 4,
-  debris: 2,
-  pothole: 0.8
+  closure: 6,
+  accident: 2.5,
+  flooding: 1.2,
+  debris: 0.4,
+  pothole: 0.15
 };
+const HAZARD_PENALTY_MAX_RATIO = 0.4;
 
 function calculateRouteHazardPenalties(coordinates) {
   const empty = () => ({ totalPenaltyMins: 0, hazardCount: 0, details: [] });
@@ -998,12 +996,18 @@ function RouteToAmbulance(ambulancePos, ambulanceName, cardElement) {
         summary.totalTime || 0
       );
       const penalties = calculateRouteHazardPenalties(route.coordinates);
-      const adjustedETA = Number(baseMetrics.rawMins) + penalties.totalPenaltyMins;
+      const maxPenalty = Number(baseMetrics.rawMins) * HAZARD_PENALTY_MAX_RATIO;
+      const appliedPenalty = Math.min(penalties.totalPenaltyMins, maxPenalty);
+      const adjustedETA = Number(baseMetrics.rawMins) + appliedPenalty;
 
       if (adjustedETA < bestTotalETA) {
         bestTotalETA = adjustedETA;
         bestMetrics = baseMetrics;
-        bestPenalties = penalties;
+        bestPenalties = {
+          totalPenaltyMins: Math.round(appliedPenalty * 10) / 10,
+          hazardCount: penalties.hazardCount,
+          details: penalties.details
+        };
       }
     });
 
@@ -1113,7 +1117,6 @@ function animateMarkerTo(marker, targetLatLng) {
 
   const step = (now) => {
     const t = Math.min(1, (now - startTime) / MARKER_ANIM_MS);
-    // Ease-out cubic for smooth arrival without overshoot
     const eased = 1 - Math.pow(1 - t, 3);
     marker.setLatLng([
       fromLat + (toLat - fromLat) * eased,
@@ -1240,7 +1243,9 @@ function renderHazardList(province, list) {
 
     const title = document.createElement("div");
     title.className = "hazard-item-title";
-    title.textContent = `${HAZARD_ICONS[p.type] || "⚠️"} ${hazardLabel(p.type)}`;
+    title.innerHTML =
+      `<span class="material-symbols-outlined">${HAZARD_ICONS[p.type] || "warning"}</span>` +
+      ` ${hazardLabel(p.type)}`;
 
     const meta = document.createElement("div");
     meta.className = "hazard-item-meta";
@@ -1327,7 +1332,9 @@ function renderPotholes() {
 
     const popupWrap = document.createElement("div");
     const strong = document.createElement("strong");
-    strong.textContent = `${HAZARD_ICONS[p.type] || "⚠️"} ${hazardLabel(p.type)}`;
+    strong.innerHTML =
+      `<span class="material-symbols-outlined">${HAZARD_ICONS[p.type] || "warning"}</span>` +
+      ` ${hazardLabel(p.type)}`;
     popupWrap.appendChild(strong);
 
     if (p.note) {
@@ -1388,7 +1395,13 @@ function setReportStatus(text, color = "var(--subtext)") {
 
 async function ReportAtCurrentPos(type) {
   if (!driverUser) return;
-  if (Date.now() - lastPotholeReportAt < POTHOLE_REPORT_THROTTLE_MS) return;
+
+  const sinceLast = Date.now() - lastPotholeReportAt;
+  if (lastPotholeReportAt && sinceLast < POTHOLE_REPORT_THROTTLE_MS) {
+    const remaining = Math.ceil((POTHOLE_REPORT_THROTTLE_MS - sinceLast) / 1000);
+    setReportStatus(t("report_wait_seconds", { s: remaining }), "var(--accent)");
+    return;
+  }
 
   const province = potholeProvinceForReport();
   if (!province) return;
@@ -1410,10 +1423,11 @@ async function ReportAtCurrentPos(type) {
   const noteInput = document.getElementById("hazardNote");
   const noteText = noteInput ? noteInput.value.trim() : "";
 
-  lastPotholeReportAt = Date.now();
+  setReportStatus(t("report_sending"), "var(--subtext)");
 
   try {
     await window.potholeApi.report(province, simulatedPos[0], simulatedPos[1], noteText, hazardType);
+    lastPotholeReportAt = Date.now();
     if (noteInput) noteInput.value = "";
     setReportStatus(t("report_sent"), "var(--success)");
   } catch (e) {
@@ -1532,6 +1546,9 @@ function stopDriverGpsWatch() {
   }
 }
 
+const DRIVER_POS_UPDATE_MS = 10000;
+let lastDriverPosPushAt = 0;
+
 function startDriverGpsWatch() {
   if (!navigator.geolocation) {
     setDriverMsg("Thiết bị không hỗ trợ GPS, đang giữ vị trí hiện tại.");
@@ -1548,7 +1565,7 @@ function startDriverGpsWatch() {
   driverGpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
       const accuracy = pos.coords.accuracy || 0;
-      if (!firstFix && accuracy > 60) {
+      if (!firstFix && accuracy > 500) {
         console.warn("Bỏ qua tọa độ do nhiễu GPS lớn:", accuracy);
         return;
       }
@@ -1568,16 +1585,24 @@ function startDriverGpsWatch() {
         followDriverMap = true;
         clearUserSelectedPoint();
         UpdateDriverStatus(false);
+        lastDriverPosPushAt = Date.now();
         if (typeof map !== "undefined" && map) {
           map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
         }
         setDriverMsg("Đang đứng yên tại vị trí thực tế.", "var(--success)");
       } else if (moved) {
-        UpdateDriverStatus(false);
         if (followDriverMap && !userPannedMap && typeof map !== "undefined" && map) {
-          map.panTo(simulatedPos, { animate: true, duration: 0.5 });
+          map.panTo(simulatedPos, { animate: true, duration: 0.4 });
         }
-        setDriverMsg("Đang di chuyển theo GPS thực tế...", "var(--success)");
+
+        updateDriverMarkerOnly();
+
+        const now = Date.now();
+        if (now - lastDriverPosPushAt >= DRIVER_POS_UPDATE_MS) {
+          lastDriverPosPushAt = now;
+          pushDriverPositionToFirebase();
+          setDriverMsg("Đang di chuyển theo GPS thực tế...", "var(--success)");
+        }
       }
     },
     (err) => {
@@ -1586,9 +1611,34 @@ function startDriverGpsWatch() {
     },
     {
       enableHighAccuracy: true,
-      maximumAge: 1000,
+      maximumAge: 2000,
       timeout: 10000
     }
+  );
+}
+
+function updateDriverMarkerOnly() {
+  if (!driverUser) return;
+
+  const province = driverPublishedProvince;
+  if (province && globalTransportData[province]) {
+    const car = globalTransportData[province].find(a => a.id === driverUser.uid);
+    if (car) car.pos = [...simulatedPos];
+  }
+
+  const marker = currentMarkers.find(m => m.ambId === driverUser.uid);
+  if (marker) marker.setLatLng(simulatedPos);
+}
+
+function pushDriverPositionToFirebase() {
+  if (!driverUser || !driverPublishedProvince) return;
+  if (typeof window.pushDriverLivePos !== "function") return;
+
+  window.pushDriverLivePos(
+    driverPublishedProvince,
+    driverUser.uid,
+    simulatedPos[0],
+    simulatedPos[1]
   );
 }
 
@@ -1932,6 +1982,8 @@ async function DriverSignOut() {
 }
 
 let incomingCall = null;
+let activeDriverCall = null;
+let stopCallHistoryWatch = null;
 let stopCallWatch = null;
 
 let activeCallId = null;
@@ -1940,6 +1992,7 @@ let callAccepted = false;
 
 let patientMarker = null;
 let audioCtx = null;
+let incomingChimeTimer = null;
 
 let pendingCallTargetId = null;
 const USER_PHONE_KEY = "resqtrack-user-phone";
@@ -1964,6 +2017,13 @@ function setCallStatusText(title, text) {
 
 function OpenCallStatus(title, text) {
   setCallStatusText(title, text);
+
+  const btn = document.getElementById("callStatusBtn");
+  if (btn) {
+    btn.dataset.i18n = "auth_cancel";
+    btn.textContent = t("auth_cancel");
+  }
+
   const bd = document.getElementById("callStatusBackdrop");
   if (bd) bd.hidden = false;
 }
@@ -2050,10 +2110,28 @@ async function sendCallToAmbulance(ambulanceId, fromPhone) {
 
   if (callWatchOff) callWatchOff();
   callWatchOff = window.watchCall(activeCallId, (call) => {
-    if (!call || callAccepted) return;
+    console.log("[patient] calls/" + activeCallId + " ->", call);
+
+    if (!call) {
+      if (callAccepted) {
+        if (routingControl) {
+          map.removeControl(routingControl);
+          routingControl = null;
+        }
+        lastRouteMetrics = null;
+        CloseCallStatus();
+      }
+      return;
+    }
+    if (callAccepted) return;
     if (call.status === "accepted") {
       callAccepted = true;
       setCallStatusText(t("call_accepted_title"), t("call_accepted_text"));
+      const btn = document.getElementById("callStatusBtn");
+      if (btn) {
+        btn.dataset.i18n = "call_ok";
+        btn.textContent = t("call_ok");
+      }
       if (selectedAmbulance && selectedAmbulance.id === activeCallId) {
         RouteToAmbulance(selectedAmbulance.pos, selectedAmbulance.name, activeCardElement);
       }
@@ -2098,11 +2176,25 @@ function playIncomingChime() {
   } catch (e) {}
 }
 
+function startIncomingChimeLoop() {
+  stopIncomingChimeLoop();
+  playIncomingChime();
+  incomingChimeTimer = setInterval(playIncomingChime, 2000);
+}
+
+function stopIncomingChimeLoop() {
+  if (incomingChimeTimer) {
+    clearInterval(incomingChimeTimer);
+    incomingChimeTimer = null;
+  }
+}
+
 function HandleIncomingCall(call) {
   const panel = document.getElementById("incomingCallPanel");
   if (!panel) return;
 
   if (!call || call.status !== "pending") {
+    stopIncomingChimeLoop();
     incomingCall = null;
     panel.hidden = true;
     return;
@@ -2135,13 +2227,54 @@ function HandleIncomingCall(call) {
   }
 
   panel.hidden = false;
-  if (isNewCall) playIncomingChime();
+  if (isNewCall) startIncomingChimeLoop();
 }
 
 function hideIncomingCall() {
+  stopIncomingChimeLoop();
   incomingCall = null;
   const panel = document.getElementById("incomingCallPanel");
   if (panel) panel.hidden = true;
+}
+
+function renderCallHistory(list) {
+  const box = document.getElementById("callHistoryList");
+  if (!box) return;
+  box.replaceChildren();
+
+  const entries = Array.isArray(list) ? list.slice() : [];
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "pothole-status";
+    empty.textContent = t("call_history_empty");
+    box.appendChild(empty);
+    return;
+  }
+
+  entries
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 20)
+    .forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "call-history-item";
+
+      const phone = normalizePhone(entry.phone);
+      const phoneEl = document.createElement(phone ? "a" : "span");
+      phoneEl.className = "call-history-phone";
+      phoneEl.textContent = phone || t("phone_none");
+      if (phone) phoneEl.href = "tel:" + phone;
+
+      const meta = document.createElement("div");
+      meta.className = "call-history-meta";
+      const timeStr = formatHazardTime(entry.createdAt);
+      const statusText = entry.status === "completed"
+        ? t("call_history_completed")
+        : t("call_history_accepted");
+      meta.textContent = [timeStr, statusText].filter(Boolean).join(" · ");
+
+      row.append(phoneEl, meta);
+      box.appendChild(row);
+    });
 }
 
 async function DriverAcceptCall() {
@@ -2149,19 +2282,34 @@ async function DriverAcceptCall() {
   const call = incomingCall;
   hideIncomingCall();
 
-  hideIncomingCall();
-  resetDriverCompleteButton();
-  renderPotholes();
-
-  if (window.callApi && driverUser) {
-    try { await window.callApi.acceptCall(driverUser.uid); } catch (e) {}
+  if (!driverUser) {
+    console.error("DriverAcceptCall: driverUser is null");
+    return;
   }
 
+  try {
+    await window.callApi.acceptCall(driverUser.uid);
+  } catch (e) {
+    console.error("acceptCall failed:", e);
+  }
+
+  try {
+    await window.callApi.saveCallHistory(driverUser.uid, "c" + call.createdAt, {
+      phone: normalizePhone(call.fromPhone),
+      createdAt: call.createdAt,
+      acceptedAt: Date.now(),
+      completedAt: 0,
+      status: "accepted"
+    });
+  } catch (e) {
+    console.error("saveCallHistory failed:", e);
+  }
+
+  activeDriverCall = call;
   const statusEl = document.getElementById("driverStatus");
   if (statusEl) statusEl.value = "busy";
   saveDriverProfile();
   UpdateDriverStatus(false);
-
   routeDriverToPatient(call.fromLat, call.fromLng);
 }
 
@@ -2315,6 +2463,11 @@ window.onDriverAuthChanged = async function (user) {
   if (window.watchCall) {
     if (stopCallWatch) stopCallWatch();
     stopCallWatch = window.watchCall(user.uid, HandleIncomingCall);
+
+    if (window.watchCallHistory) {
+      if (stopCallHistoryWatch) stopCallHistoryWatch();
+      stopCallHistoryWatch = window.watchCallHistory(user.uid, renderCallHistory);
+    }
   }
 
   clearPotholeMarkers();
