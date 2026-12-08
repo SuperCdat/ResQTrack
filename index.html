@@ -306,8 +306,20 @@
     </div>
   </aside>
 
+  <aside id="hospitalPickerPanel" class="hospital-picker-panel" hidden>
+    <h2 data-i18n="hospital_pick_title">Chọn bệnh viện đến</h2>
+    <div id="hospitalPickerList" class="hospital-picker-list"></div>
+    <div class="incoming-call-actions">
+      <button type="button" class="text-btn" onclick="CloseHospitalPicker()"
+              data-i18n="auth_cancel">Hủy</button>
+    </div>
+  </aside>
+
   <button id="driverCompleteBtn" class="driver-complete-btn" hidden
           onclick="DriverCompleteTrip()">Hoàn thành đến điểm đến?</button>
+
+  <button id="driverHospitalBtn" class="driver-hospital-btn" hidden
+          onclick="DriverArrivedHospital()">Đã đến bệnh viện?</button>
 
   <div id="callPhoneBackdrop" class="auth-backdrop" hidden
        onclick="if (event.target === this) CloseCallPhonePrompt()">

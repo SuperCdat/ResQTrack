@@ -883,3 +883,87 @@ body.driver-mode #reportmenu { display: flex; }
 .call-history-phone { font-weight: 600; color: var(--accent); text-decoration: none; }
 .call-history-phone:hover { text-decoration: underline; }
 .call-history-meta { color: var(--subtext); font-size: 11px; }
+
+.hospital-picker-panel {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 1260;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .22);
+}
+.hospital-picker-panel[hidden] { display: none; }
+.hospital-picker-panel h2 { margin: 0 0 4px; font-size: 15px; }
+
+.hospital-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.hospital-picker-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.hospital-picker-item:hover { background: var(--card-hover); }
+.hospital-picker-name { font-size: 13px; font-weight: 600; line-height: 1.35; }
+.hospital-picker-meta { font-size: 11px; color: var(--subtext); }
+
+.hospital-marker { background: transparent; border: none; }
+.hospital-dot {
+  width: 26px; height: 26px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #d93025;
+  border: 2px solid #d93025;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+body.dark-mode .hospital-dot {
+  background: #292a2d;
+  color: #f28b82;
+  border-color: #f28b82;
+}
+
+.driver-hospital-btn {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 1260;
+  padding: 14px 22px;
+  border: 0; border-radius: 999px;
+  background: #16a34a; color: #fff;
+  font-weight: 700; font-size: 15px;
+  box-shadow: 0 10px 24px rgba(22,163,74,.38);
+  cursor: pointer;
+  max-width: calc(100vw - 24px);
+}
+.driver-hospital-btn[hidden] { display: none; }
+.driver-hospital-btn.confirming {
+  background: #15803d;
+  animation: pulseConfirmHospital 1.2s ease-in-out infinite;
+}
+@keyframes pulseConfirmHospital {
+  0%, 100% { box-shadow: 0 10px 24px rgba(21,128,61,.38); }
+  50%      { box-shadow: 0 10px 32px rgba(21,128,61,.68); }
+}

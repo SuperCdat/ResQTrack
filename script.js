@@ -15,6 +15,13 @@ let activeCardElement = null;
 let driverUser = null;
 let driverPublishedProvince = null;
 
+const HOSPITAL_URL = "https://gist.githubusercontent.com/SuperCdat/cb0e09ad28282d947e219d947d1f5898/raw/resqtrackhospitaldatabase.txt";
+const HOSPITAL_CACHE_KEY = "resqtrack-hospitals";
+
+let hospitalData = [];
+let hospitalMarkers = [];
+let hospitalSelectionData = [];
+
 function ZoomIn() {
   map.zoomIn();
 }
@@ -423,6 +430,153 @@ function loadLocalData() {
       const bar = document.getElementById("loadbar");
       if (bar) bar.hidden = true;
     });
+}
+
+function readHospitalCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HOSPITAL_CACHE_KEY));
+    if (Array.isArray(raw)) return raw;
+  } catch (e) {}
+  return null;
+}
+
+function writeHospitalCache(list) {
+  try { localStorage.setItem(HOSPITAL_CACHE_KEY, JSON.stringify(list)); } catch (e) {}
+}
+
+async function fetchHospitals() {
+  const cached = readHospitalCache();
+  if (cached && cached.length) {
+    hospitalData = cached;
+    renderHospitalMarkers();
+  }
+
+  try {
+    const res = await fetch(HOSPITAL_URL);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const list = await res.json();
+    if (!Array.isArray(list) || !list.length) return;
+
+    hospitalData = list;
+    writeHospitalCache(list);
+    renderHospitalMarkers();
+  } catch (e) {
+    console.warn("Hospital fetch failed, using cache:", e);
+    if (!hospitalData.length && cached) hospitalData = cached;
+  }
+}
+
+function buildHospitalIcon() {
+  return L.divIcon({
+    className: "hospital-marker",
+    html: '<div class="hospital-dot">+</div>',
+    iconSize: [26, 26],
+    iconAnchor: [13, 13]
+  });
+}
+
+function renderHospitalMarkers() {
+  hospitalMarkers.forEach((m) => map.removeLayer(m));
+  hospitalMarkers = [];
+
+  if (!driverUser) return;
+
+  const icon = buildHospitalIcon();
+  hospitalData.forEach((h) => {
+    if (typeof h.lat !== "number" || typeof h.lng !== "number") return;
+    const m = L.marker([h.lat, h.lng], { icon, title: h.name, zIndexOffset: 300 });
+    m.bindPopup(`<strong>${escapeHtml(h.name)}</strong>`);
+    m.addTo(map);
+    hospitalMarkers.push(m);
+  });
+}
+
+function openHospitalPicker() {
+  const panel = document.getElementById("hospitalPickerPanel");
+  const listEl = document.getElementById("hospitalPickerList");
+  if (!panel || !listEl) return;
+
+  listEl.replaceChildren();
+
+  const origin = L.latLng(simulatedPos[0], simulatedPos[1]);
+
+  hospitalSelectionData = hospitalData
+    .filter((h) => typeof h.lat === "number" && typeof h.lng === "number")
+    .map((h) => ({
+      ...h,
+      _distKm: origin.distanceTo(L.latLng(h.lat, h.lng)) / 1000
+    }))
+    .sort((a, b) => a._distKm - b._distKm);
+
+  if (!hospitalSelectionData.length) {
+    const empty = document.createElement("div");
+    empty.className = "pothole-status";
+    empty.textContent = t("hospital_pick_empty");
+    listEl.appendChild(empty);
+    panel.hidden = false;
+    return;
+  }
+
+  hospitalSelectionData.forEach((h, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hospital-picker-item";
+
+    const nameEl = document.createElement("div");
+    nameEl.className = "hospital-picker-name";
+    nameEl.textContent = h.name;
+
+    const metaEl = document.createElement("div");
+    metaEl.className = "hospital-picker-meta";
+    metaEl.textContent = t("hospital_distance", { km: h._distKm.toFixed(1) });
+
+    btn.append(nameEl, metaEl);
+    btn.addEventListener("click", () => RouteDriverToHospital(idx));
+    listEl.appendChild(btn);
+  });
+
+  panel.hidden = false;
+}
+
+function CloseHospitalPicker() {
+  const panel = document.getElementById("hospitalPickerPanel");
+  if (panel) panel.hidden = true;
+  hospitalSelectionData = [];
+}
+
+function RouteDriverToHospital(index) {
+  const dest = hospitalSelectionData[index];
+  if (!dest) return;
+
+  CloseHospitalPicker();
+
+  if (routingControl) {
+    map.removeControl(routingControl);
+    routingControl = null;
+  }
+
+  if (patientMarker) {
+    map.removeLayer(patientMarker);
+    patientMarker = null;
+  }
+
+  routingControl = L.Routing.control({
+    waypoints: [L.latLng(simulatedPos[0], simulatedPos[1]), L.latLng(dest.lat, dest.lng)],
+    routeWhileDragging: false,
+    addWaypoints: false,
+    draggableWaypoints: false,
+    fitSelectedRoutes: true,
+    showAlternatives: false,
+    createMarker: function () { return null; },
+    lineOptions: {
+      styles: [{ color: '#d93025', opacity: 1, weight: 8, lineCap: 'round', lineJoin: 'round' }]
+    }
+  });
+
+  routingControl.addTo(map);
+  setDriverMsg(t("hospital_route_to", { name: dest.name }), "var(--success)");
+
+  showDriverHospitalButton();
 }
 
 function loadProvinceData(provinceName) {
@@ -1998,6 +2152,8 @@ let pendingCallTargetId = null;
 const USER_PHONE_KEY = "resqtrack-user-phone";
 
 let driverCompleteState = 0;
+let driverHospitalState = 0;
+let driverHospitalResetTimer = null;
 let driverCompleteResetTimer = null;
 
 function shouldTrackBusyAmbulance(province, id) {
@@ -2281,6 +2437,7 @@ async function DriverAcceptCall() {
   if (!incomingCall) return;
   const call = incomingCall;
   hideIncomingCall();
+  resetDriverHospitalButton();
 
   if (!driverUser) {
     console.error("DriverAcceptCall: driverUser is null");
@@ -2413,7 +2570,65 @@ function DriverCompleteTrip() {
   }
 
   resetDriverCompleteButton();
+  openHospitalPicker();
   setDriverMsg(t("driver_trip_done"), "var(--success)");
+}
+
+function showDriverHospitalButton() {
+  const btn = document.getElementById("driverHospitalBtn");
+  if (!btn) return;
+  clearTimeout(driverHospitalResetTimer);
+  driverHospitalState = 1;
+  btn.classList.remove("confirming");
+  btn.textContent = t("driver_arrived_hospital_btn");
+  btn.hidden = false;
+}
+
+function resetDriverHospitalButton() {
+  clearTimeout(driverHospitalResetTimer);
+  driverHospitalResetTimer = null;
+  driverHospitalState = 0;
+  const btn = document.getElementById("driverHospitalBtn");
+  if (!btn) return;
+  btn.hidden = true;
+  btn.classList.remove("confirming");
+  btn.textContent = t("driver_arrived_hospital_btn");
+}
+
+function DriverArrivedHospital() {
+  const btn = document.getElementById("driverHospitalBtn");
+  if (!btn) return;
+
+  if (driverHospitalState === 1) {
+    driverHospitalState = 2;
+    btn.classList.add("confirming");
+    btn.textContent = t("driver_confirm_btn");
+    clearTimeout(driverHospitalResetTimer);
+    driverHospitalResetTimer = setTimeout(() => {
+      if (driverHospitalState !== 2) return;
+      driverHospitalState = 1;
+      btn.classList.remove("confirming");
+      btn.textContent = t("driver_arrived_hospital_btn");
+    }, 6000);
+    return;
+  }
+
+  if (driverHospitalState !== 2) return;
+
+  clearTimeout(driverHospitalResetTimer);
+
+  if (routingControl) {
+    map.removeControl(routingControl);
+    routingControl = null;
+  }
+
+  const statusEl = document.getElementById("driverStatus");
+  if (statusEl) statusEl.value = "available";
+  saveDriverProfile();
+  UpdateDriverStatus(false);
+
+  resetDriverHospitalButton();
+  setDriverMsg(t("driver_hospital_arrived_msg"), "var(--success)");
 }
 
 window.onDriverAuthChanged = async function (user) {
@@ -2425,7 +2640,11 @@ window.onDriverAuthChanged = async function (user) {
     stopDriverGpsWatch();
     document.body.classList.remove("driver-mode");
     if (stopCallWatch) { stopCallWatch(); stopCallWatch = null; }
+    if (stopCallHistoryWatch) { stopCallHistoryWatch(); stopCallHistoryWatch = null; }
+    activeDriverCall = null;
+    resetDriverHospitalButton();
     hideIncomingCall();
+    CloseHospitalPicker();
 
     if (wasDriver) {
       clearPatientRoute();
@@ -2433,6 +2652,7 @@ window.onDriverAuthChanged = async function (user) {
       watchPotholes(currentProvince, true);
     }
     renderPotholes();
+    renderHospitalMarkers();
     return;
   }
 
@@ -2472,6 +2692,7 @@ window.onDriverAuthChanged = async function (user) {
 
   clearPotholeMarkers();
   renderPotholes();
+  renderHospitalMarkers();
 };
 
 function syncDriverCarToState(province, car) {
@@ -2556,6 +2777,7 @@ function UpdateDriverStatus(shouldPan = false) {
       setDriverMsg(`Xe (${province}) đang bận - đã ẩn khỏi danh sách sẵn sàng.`, "var(--accent)");
     } else if (status === "available") {
       setDriverMsg(`Xe (${province}) đang sẵn sàng trên bản đồ.`, "var(--success)");
+      showDriverHospitalButton();
     } else {
       setDriverMsg(`Xe (${province}) đang tạm ngưng hoạt động.`, "var(--subtext)");
     }
@@ -2759,3 +2981,8 @@ window.addEventListener("offline", () => {
     document.body.classList.add("satellite-offline");
   }
 });
+
+
+(function initHospitals() {
+  fetchHospitals();
+})();

@@ -147,6 +147,12 @@ const I18N = {
     call_history_empty: "Chưa có cuộc gọi nào",
     call_history_accepted: "Đã nhận",
     call_history_completed: "Đã hoàn thành",
+    hospital_pick_title: "Chọn bệnh viện đến",
+    hospital_pick_empty: "Không có bệnh viện nào gần đây",
+    hospital_distance: "{km} km",
+    hospital_route_to: "Dẫn đường đến {name}",
+    driver_arrived_hospital_btn: "Đã đến bệnh viện?",
+    driver_hospital_arrived_msg: "Đã đến bệnh viện. Xe đã sẵn sàng.",
   },
   en: {
     doc_title: "ResQTrack - Emergency Dispatch",
@@ -297,6 +303,12 @@ const I18N = {
     call_history_empty: "No calls yet",
     call_history_accepted: "Accepted",
     call_history_completed: "Completed",
+    hospital_pick_title: "Choose destination hospital",
+    hospital_pick_empty: "No hospitals found nearby",
+    hospital_distance: "{km} km",
+    hospital_route_to: "Route to {name}",
+    driver_arrived_hospital_btn: "Arrived at hospital?",
+    driver_hospital_arrived_msg: "Arrived at hospital. You are now available.",
   }
 };
 
