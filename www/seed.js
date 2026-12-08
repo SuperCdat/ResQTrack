@@ -1,7 +1,3 @@
-// One-off upload of transportationdata.json to Firebase.
-// Setup: npm i firebase-admin, then save a service account key from
-// Firebase console > Project settings > Service accounts as serviceAccount.json
-// Run: node seed.js   (re-running resets live positions to the base positions)
 const admin = require("firebase-admin");
 const data = require("./transportationdata.json");
 
