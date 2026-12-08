@@ -8,6 +8,13 @@ let selectedAmbulance = null;
 let lastRouteMetrics = null;
 
 let locationRequestId = 0;
+let activeLocateCleanup = null;
+
+// [FIX] Khai báo sớm các biến dùng chung để tránh lỗi TDZ (let dùng trước khi khai báo)
+let routingControl = null;
+let activeCardElement = null;
+let driverUser = null;
+let driverPublishedProvince = null;
 
 function ZoomIn() {
   map.zoomIn();
@@ -17,12 +24,18 @@ function ZoomOut() {
   map.zoomOut();
 }
 
-function LocateManually() {
-  locatingmanually = !locatingmanually;
-
+// [FIX] Hủy yêu cầu định vị đang chờ + gỡ listener cũ (trước đây listener "once" bị treo)
+function cancelLocate() {
   locationRequestId++;
   findingLocation = false;
   setLocatingUI(false);
+  if (activeLocateCleanup) activeLocateCleanup();
+}
+
+function LocateManually() {
+  locatingmanually = !locatingmanually;
+
+  cancelLocate();
 
   if (locatingmanually) {
     map.doubleClickZoom.disable();
@@ -37,15 +50,12 @@ function ToggleDrawer() {
   const menu = document.getElementById("mainmenu");
   if (!menu) return;
 
-  
   menu.classList.toggle(window.innerWidth > 768 ? "collapsed" : "expanded");
 }
 
 function ToggleDriverDrawer(event) {
-  
   if (event && event.target.closest && event.target.closest("button")) return;
 
-  
   if (window.innerWidth > 768) return;
 
   const menu = document.getElementById("drivermenu");
@@ -54,13 +64,28 @@ function ToggleDriverDrawer(event) {
   menu.classList.toggle("collapsed");
 }
 
+// [FIX] Escape HTML: tên xe do tài xế nhập, Leaflet tooltip dùng innerHTML -> nguy cơ XSS
+function escapeHtml(str) {
+  return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
+}
+
+function ambulanceTooltipHtml(provinceName, name) {
+  return escapeHtml(`${localizeProvince(provinceName)} - ${localizeName(name)}`);
+}
+
 let mapOptions = {
   center: [10.38399, 105.43734],
   zoom: 10,
   zoomControl: false,
 };
 
-let map = new L.map("map", mapOptions);
+let map = L.map("map", mapOptions);
 
 
 const OSM_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -81,7 +106,7 @@ const osmDarkLayer = L.tileLayer(OSM_TILES, {
 });
 
 let cartoLayer = null;
-
+let activeBase = "osm";
 
 function applyVectorTheme(isDark) {
   if (activeBase === "satellite") return;
@@ -94,6 +119,7 @@ function applyVectorTheme(isDark) {
 }
 
 
+// Lưu ý: key phía client luôn bị lộ -> hãy giới hạn theo domain (referrer) trong dashboard CARTO
 const CARTO_KEY = "cb1_5fwb_1_daad9535186f86343eb1a022";
 const LABEL_TILES = `https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png?key=${CARTO_KEY}`;
 
@@ -123,7 +149,6 @@ const satelliteLabelsLayer = L.tileLayer(LABEL_TILES, {
   pane: "labelsPane"
 });
 
-let activeBase = "osm";
 cartoLayer = osmLightLayer;
 cartoLayer.addTo(map);
 
@@ -200,12 +225,32 @@ function enumerateSatTiles(bounds, z, cap) {
 }
 
 let saveSatBusy = false;
-const SAT_ZOOM_LEVELS = 3;     
-const SAT_TOTAL_CAP = 800;     
+let saveSatWatchdog = null;
+const SAT_ZOOM_LEVELS = 3;
+const SAT_TOTAL_CAP = 800;
+const SAT_WATCHDOG_MS = 30000;
 
 function setSaveSatStatus(text) {
   const btn = document.getElementById("savesatbtn");
   if (btn) btn.title = text || t("save_offline_view");
+}
+
+function finishSaveSat() {
+  saveSatBusy = false;
+  clearTimeout(saveSatWatchdog);
+  saveSatWatchdog = null;
+  const btn = document.getElementById("savesatbtn");
+  if (btn) btn.disabled = false;
+}
+
+// [FIX] Nếu service worker không phản hồi, tự mở khóa nút thay vì bị kẹt "busy" vĩnh viễn
+function armSatWatchdog() {
+  clearTimeout(saveSatWatchdog);
+  saveSatWatchdog = setTimeout(() => {
+    if (!saveSatBusy) return;
+    finishSaveSat();
+    setSaveSatStatus(t("save_offline_view"));
+  }, SAT_WATCHDOG_MS);
 }
 
 async function SaveSatelliteArea() {
@@ -229,24 +274,24 @@ async function SaveSatelliteArea() {
   if (btn) btn.disabled = true;
 
   const bounds = map.getBounds();
-  const z0 = Math.round(map.getZoom());
-  const maxZ = 18; 
+  const maxZ = 18;
+  const zStart = Math.min(Math.round(map.getZoom()), maxZ);
   const urls = [];
 
-  for (let dz = 0; dz < SAT_ZOOM_LEVELS; dz++) {
-    const z = Math.min(z0 + dz, maxZ);
+  // [FIX] Trước đây z0 >= 18 khiến cùng một mức zoom bị liệt kê lặp lại nhiều lần
+  for (let z = zStart; z <= maxZ && z < zStart + SAT_ZOOM_LEVELS; z++) {
     const remaining = SAT_TOTAL_CAP - urls.length;
     if (remaining <= 0) break;
     urls.push(...enumerateSatTiles(bounds, z, remaining));
   }
 
   if (!urls.length) {
-    saveSatBusy = false;
-    if (btn) btn.disabled = false;
+    finishSaveSat();
     return;
   }
 
   setSaveSatStatus(t("saving_tiles", { n: urls.length }));
+  armSatWatchdog();
   navigator.serviceWorker.controller.postMessage({ type: "CACHE_TILES", urls });
 }
 
@@ -257,11 +302,10 @@ if ("serviceWorker" in navigator) {
     if (!msg || msg.type !== "TILE_PROGRESS") return;
 
     if (msg.complete) {
-      saveSatBusy = false;
-      const btn = document.getElementById("savesatbtn");
-      if (btn) btn.disabled = false;
+      finishSaveSat();
       setSaveSatStatus(t("saved_tiles", { n: msg.total }));
     } else {
+      armSatWatchdog();
       setSaveSatStatus(t("saving_progress", { done: msg.done, total: msg.total }));
     }
   });
@@ -317,15 +361,28 @@ try {
 let potholesByProvince = {};
 let potholeMarkers = {};
 let lastPotholeReportAt = 0;
+let lastWatchedPotholeProvince = null;
+const potholeToastShownAt = {};
 
 const POTHOLE_NOTIFY_RADIUS_M = 200;
 const POTHOLE_DUPLICATE_RADIUS_M = 25;
-const POTHOLE_VERIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;   
-const POTHOLE_DISMISS_COOLDOWN_MS = 2 * 60 * 60 * 1000;   
+const POTHOLE_VERIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const POTHOLE_DISMISS_COOLDOWN_MS = 2 * 60 * 60 * 1000;
+const POTHOLE_TOAST_REPEAT_MS = 60 * 1000;
 const POTHOLE_REPORT_THROTTLE_MS = 10000;
 const POTHOLE_CD_KEY = "resqtrack-pothole-cd";
 const HAZARD_MIN_PIXEL_GAP = 30;
 const HAZARD_SPREAD_RADIUS_PX = 22;
+const HAZARD_ROUTE_DISTANCE_M = 35;
+
+// [FIX] Chỉ đăng ký lại listener hazard khi tỉnh thật sự đổi
+// (trước đây mỗi lần GPS nhúc nhích >8m lại subscribe lại toàn bộ)
+function watchPotholes(province, force = false) {
+  if (!province || typeof window.watchPotholesForProvince !== "function") return;
+  if (!force && province === lastWatchedPotholeProvince) return;
+  lastWatchedPotholeProvince = province;
+  window.watchPotholesForProvince(province);
+}
 
 function applyCatalog(dataraw) {
   const bar = document.getElementById("loadbar");
@@ -341,8 +398,6 @@ function applyCatalog(dataraw) {
     province = savedUserLoc.province;
   }
 
-  
-  
   if (savedUserLoc) {
     setUserLocation(
       L.latLng(savedUserLoc.lat, savedUserLoc.lng),
@@ -369,7 +424,12 @@ function loadLocalData() {
       return response.json();
     })
     .then(applyCatalog)
-    .catch(error => console.error("Error loading transportation data:", error));
+    .catch(error => {
+      console.error("Error loading transportation data:", error);
+      // [FIX] Lỗi tải dữ liệu thì phải tắt thanh loading
+      const bar = document.getElementById("loadbar");
+      if (bar) bar.hidden = true;
+    });
 }
 
 function loadProvinceData(provinceName) {
@@ -401,7 +461,8 @@ function loadProvinceData(provinceName) {
 
     const isOwnCar = !!allData[i].id && allData[i].id === getDriverId();
 
-    marker.bindTooltip(`${localizeProvince(provinceName)} - ${localizeName(allData[i].name)}`, {
+    // [FIX] escape HTML để chặn XSS qua tên xe
+    marker.bindTooltip(ambulanceTooltipHtml(provinceName, allData[i].name), {
       direction: "bottom",
       permanent: true,
       className: isOwnCar ? "own-amb-tooltip" : ""
@@ -417,9 +478,7 @@ function loadProvinceData(provinceName) {
 
   saveLastLocation();
 
-  if (typeof window.watchPotholesForProvince === "function") {
-    window.watchPotholesForProvince(provinceName);
-  }
+  watchPotholes(potholeProvinceForReport() || provinceName);
   renderPotholes();
 }
 
@@ -428,8 +487,11 @@ function detectClosestProvince(userLatLng) {
   let minDistance = Infinity;
 
   for (let province in globalTransportData) {
-    let ambList = globalTransportData[province];
-    if (!ambList || ambList.length === 0) continue;
+    // [FIX] bỏ qua phần tử thiếu pos để không bị crash
+    const ambList = (globalTransportData[province] || []).filter(
+      (item) => item && Array.isArray(item.pos) && item.pos.length >= 2
+    );
+    if (ambList.length === 0) continue;
 
     let avgLat = ambList.reduce(
       (sum, item) => sum + item.pos[0], 0
@@ -453,7 +515,7 @@ function detectClosestProvince(userLatLng) {
 
 let loc = null;
 let locaccuracy = null;
-let locfound = 0;
+let locfound = null;
 let locfoundaccuracy = 0;
 
 function clearLocationLayers() {
@@ -481,6 +543,13 @@ function saveLastLocation() {
     }));
   } catch (e) {}
 }
+
+// [FIX] Lưu lại zoom sau khi bản đồ dừng hẳn (flyTo xong), tránh lưu zoom giữa chừng
+let saveLocTimer = null;
+map.on("moveend", () => {
+  clearTimeout(saveLocTimer);
+  saveLocTimer = setTimeout(saveLastLocation, 600);
+});
 
 function setUserLocation(latlng, accuracy = null, opts = {}) {
   const restore = !!(opts && opts.restore);
@@ -514,8 +583,9 @@ function setUserLocation(latlng, accuracy = null, opts = {}) {
     loc.bindPopup(t("popup_manual"));
   }
 
-  if (!restore) loc.openPopup();
   map.addLayer(loc);
+  // [FIX] Phải add layer vào map TRƯỚC rồi mới openPopup (nếu không popup không bao giờ mở)
+  if (!restore) loc.openPopup();
 
   saveLastLocation();
 }
@@ -541,9 +611,7 @@ function setLocatingUI(isLocating) {
 map.on("dblclick", (e) => {
   if (!locatingmanually) return;
 
-  locationRequestId++;
-  findingLocation = false;
-  setLocatingUI(false);
+  cancelLocate();
 
   setUserLocation(e.latlng);
 
@@ -567,9 +635,17 @@ function FindLocation() {
   findingLocation = true;
   setLocatingUI(true);
 
-  let requestId = ++locationRequestId;
+  const requestId = ++locationRequestId;
 
-  map.once("locationfound", (e) => {
+  // [FIX] Gỡ cả hai listener khi một trong hai kích hoạt (trước đây listener còn lại bị treo)
+  const cleanup = () => {
+    map.off("locationfound", onFound);
+    map.off("locationerror", onError);
+    if (activeLocateCleanup === cleanup) activeLocateCleanup = null;
+  };
+
+  const onFound = (e) => {
+    cleanup();
     if (requestId !== locationRequestId) return;
 
     findingLocation = false;
@@ -586,9 +662,10 @@ function FindLocation() {
 
       console.log("User located in province:", detectedProvince);
     }
-  });
+  };
 
-  map.once("locationerror", (e) => {
+  const onError = (e) => {
+    cleanup();
     if (requestId !== locationRequestId) return;
 
     findingLocation = false;
@@ -597,7 +674,13 @@ function FindLocation() {
     alert(t("alert_gps_error"));
 
     console.error("Geolocation error:", e.message);
-  });
+  };
+
+  if (activeLocateCleanup) activeLocateCleanup();
+  activeLocateCleanup = cleanup;
+
+  map.on("locationfound", onFound);
+  map.on("locationerror", onError);
 
   try {
     map.locate({
@@ -606,6 +689,7 @@ function FindLocation() {
       maxZoom: 30
     });
   } catch (error) {
+    cleanup();
     findingLocation = false;
     setLocatingUI(false);
     console.error("Unable to start geolocation:", error);
@@ -618,7 +702,7 @@ function ToggleTheme() {
   const isDark = document.body.classList.toggle("dark-mode");
   const btn = document.getElementById("themetoggle");
 
-  if (btn) btn.innerHTML = isDark ? "☀️" : "🌙";
+  if (btn) btn.textContent = isDark ? "☀️" : "🌙";
 
   applyVectorTheme(isDark);
 
@@ -636,15 +720,12 @@ function ToggleTheme() {
       document.body.classList.add("dark-mode");
       applyVectorTheme(true);
       const btn = document.getElementById("themetoggle");
-      if (btn) btn.innerHTML = "☀️";
+      if (btn) btn.textContent = "☀️";
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute("content", "#202124");
     }
   } catch (e) {}
 })();
-
-let routingControl = null;
-let activeCardElement = null;
 
 const ROAD_PROFILES = {
   city: { avgSpeed: 30, trafficFactor: 1.4 },
@@ -652,7 +733,7 @@ const ROAD_PROFILES = {
   standard: { avgSpeed: 40, trafficFactor: 1.1 }
 };
 
-function calculateSmartETA(distanceMeters, baseTimeSeconds, endLatLng) {
+function calculateSmartETA(distanceMeters, baseTimeSeconds) {
   let distanceKm = distanceMeters / 1000;
   let isRural = distanceKm > 5;
 
@@ -677,9 +758,20 @@ function calculateSmartETA(distanceMeters, baseTimeSeconds, endLatLng) {
 
 let routeMetricsCache = {};
 let etaRequestId = 0;
+let etaRouter = null;
+const ETA_CACHE_MAX = 300;
+const ETA_CONCURRENCY = 4;
 
+// [FIX] Làm tròn tọa độ (~11m) để cache trúng nhiều hơn khi xe di chuyển nhẹ
 function etaCacheKey(start, pos) {
-  return start.lat.toFixed(5) + "," + start.lng.toFixed(5) + "|" + pos[0] + "," + pos[1];
+  return start.lat.toFixed(4) + "," + start.lng.toFixed(4) + "|" +
+    Number(pos[0]).toFixed(4) + "," + Number(pos[1]).toFixed(4);
+}
+
+// [FIX] Giới hạn kích thước cache (trước đây tăng vô hạn khi xe cập nhật vị trí liên tục)
+function cacheRouteMetrics(key, metrics) {
+  if (Object.keys(routeMetricsCache).length >= ETA_CACHE_MAX) routeMetricsCache = {};
+  routeMetricsCache[key] = metrics;
 }
 
 function fetchRouteMetrics(start, end) {
@@ -690,7 +782,9 @@ function fetchRouteMetrics(start, end) {
     }
 
     try {
-      L.Routing.osrmv1().route(
+      if (!etaRouter) etaRouter = L.Routing.osrmv1({ timeout: 10000 });
+
+      etaRouter.route(
         [L.Routing.waypoint(start), L.Routing.waypoint(end)],
         (err, routes) => {
           if (err || !routes || routes.length === 0) {
@@ -734,23 +828,111 @@ function calculateAllAmbulancesETA(ambulanceData, preserveSelection = false) {
 
   updateAmbulanceListUIWithETA(items, preserveSelection);
 
-  Promise.all(items.map(async (it) => {
-    if (!it.pending) return;
+  // [FIX] Giới hạn số request OSRM chạy song song + dừng sớm nếu đã có yêu cầu mới hơn
+  const pendingItems = items.filter((it) => it.pending);
+  let cursor = 0;
 
-    let end = L.latLng(it.amb.pos[0], it.amb.pos[1]);
-    let metrics = await fetchRouteMetrics(start, end);
+  const worker = async () => {
+    while (cursor < pendingItems.length) {
+      if (requestId !== etaRequestId) return;
 
-    if (metrics) {
-      routeMetricsCache[etaCacheKey(start, it.amb.pos)] = metrics;
-    } else {
-      metrics = fallbackMetrics(start, end);
+      const it = pendingItems[cursor++];
+      const end = L.latLng(it.amb.pos[0], it.amb.pos[1]);
+      let metrics = await fetchRouteMetrics(start, end);
+
+      if (metrics) {
+        cacheRouteMetrics(etaCacheKey(start, it.amb.pos), metrics);
+      } else {
+        metrics = fallbackMetrics(start, end);
+      }
+
+      Object.assign(it, metrics, { pending: false });
     }
+  };
 
-    Object.assign(it, metrics, { pending: false });
-  })).then(() => {
+  Promise.all(
+    Array.from({ length: Math.min(ETA_CONCURRENCY, pendingItems.length) }, worker)
+  ).then(() => {
     if (requestId !== etaRequestId) return;
     updateAmbulanceListUIWithETA(sortItems(items), true);
   });
+}
+
+const HAZARD_PENALTIES = {
+  closure: 15,
+  accident: 6,
+  flooding: 4,
+  debris: 2,
+  pothole: 0.8
+};
+
+// [FIX] Tính khoảng cách tới ĐOẠN thẳng của tuyến (không chỉ tới các đỉnh).
+// Trước đây đường thẳng dài có ít đỉnh sẽ bỏ sót hazard nằm giữa 2 đỉnh.
+// Có thêm bước lọc bounding box để nhanh hơn.
+function calculateRouteHazardPenalties(coordinates) {
+  const empty = () => ({ totalPenaltyMins: 0, hazardCount: 0, details: [] });
+
+  if (!Array.isArray(coordinates) || coordinates.length < 2 || typeof L === "undefined") {
+    return empty();
+  }
+
+  const province = (typeof potholeProvinceForReport === "function" ? potholeProvinceForReport() : null) || currentProvince;
+  const hazards = (province && potholesByProvince && potholesByProvince[province]) || [];
+  if (!Array.isArray(hazards) || hazards.length === 0) return empty();
+
+  const crs = L.CRS.EPSG3857;
+  const pts = [];
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+  coordinates.forEach((c) => {
+    if (!c) return;
+    const p = crs.project(L.latLng(c.lat, c.lng));
+    pts.push(p);
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  });
+
+  if (pts.length < 2) return empty();
+
+  let totalPenalty = 0;
+  const encounteredHazards = new Set();
+  const details = [];
+
+  hazards.forEach((h) => {
+    if (!h || typeof h.lat !== "number" || typeof h.lng !== "number") return;
+    if (h.id !== undefined && h.id !== null && encounteredHazards.has(h.id)) return;
+
+    const hp = crs.project(L.latLng(h.lat, h.lng));
+    // Mercator kéo giãn theo 1/cos(lat) nên ngưỡng mét phải nhân tương ứng
+    const limit = HAZARD_ROUTE_DISTANCE_M / Math.cos(h.lat * Math.PI / 180);
+
+    if (hp.x < minX - limit || hp.x > maxX + limit || hp.y < minY - limit || hp.y > maxY + limit) return;
+
+    let isNearRoute = false;
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (L.LineUtil.pointToSegmentDistance(hp, pts[i], pts[i + 1]) <= limit) {
+        isNearRoute = true;
+        break;
+      }
+    }
+
+    if (isNearRoute) {
+      if (h.id !== undefined && h.id !== null) encounteredHazards.add(h.id);
+      const penalty = Object.prototype.hasOwnProperty.call(HAZARD_PENALTIES, h.type)
+        ? HAZARD_PENALTIES[h.type]
+        : 1;
+      totalPenalty += penalty;
+      details.push({ type: h.type, penalty, note: h.note || "" });
+    }
+  });
+
+  return {
+    totalPenaltyMins: Math.round(totalPenalty * 10) / 10,
+    hazardCount: details.length,
+    details
+  };
 }
 
 function RouteToAmbulance(ambulancePos, ambulanceName, cardElement) {
@@ -772,31 +954,29 @@ function RouteToAmbulance(ambulancePos, ambulanceName, cardElement) {
   let startLatLng = L.latLng(locfound.lat, locfound.lng);
   let endLatLng = L.latLng(ambulancePos[0], ambulancePos[1]);
 
-  activeCardElement = cardElement;
+  activeCardElement = cardElement || null;
 
   routingControl = L.Routing.control({
-    waypoints: [startLatLng, endLatLng],
+    waypoints: [endLatLng, startLatLng],
     routeWhileDragging: false,
     addWaypoints: false,
     draggableWaypoints: false,
     fitSelectedRoutes: true,
-    showAlternatives: false,
+    showAlternatives: true,
     createMarker: function() {
       return null;
     },
-    missingRouteStyles: [
-      { color: '#3b82f6', opacity: 1, weight: 8, lineCap: 'round', lineJoin: 'round' }
-    ],
     lineOptions: {
       missingRouteTolerance: 0,
       styles: [
-        {
-          color: '#3b82f6',
-          opacity: 1,
-          weight: 8,
-          lineCap: 'round',
-          lineJoin: 'round'
-        }
+        { color: '#1e40af', opacity: 0.9, weight: 9, lineCap: 'round', lineJoin: 'round' },
+        { color: '#3b82f6', opacity: 1, weight: 6, lineCap: 'round', lineJoin: 'round' }
+      ]
+    },
+    altLineOptions: {
+      styles: [
+        { color: '#64748b', opacity: 0.7, weight: 8, lineCap: 'round', lineJoin: 'round' },
+        { color: '#cbd5e1', opacity: 0.9, weight: 5, lineCap: 'round', lineJoin: 'round' }
       ]
     }
   });
@@ -804,25 +984,51 @@ function RouteToAmbulance(ambulancePos, ambulanceName, cardElement) {
   routingControl.on('routesfound', function(e) {
     if (!e.routes || e.routes.length === 0) return;
 
-    let summary = e.routes[0].summary;
+    let bestTotalETA = Infinity;
+    let bestMetrics = null;
+    let bestPenalties = null;
 
-    let smartMetrics = calculateSmartETA(
-      summary.totalDistance,
-      summary.totalTime,
-      endLatLng
-    );
+    e.routes.forEach((route) => {
+      const summary = route.summary || {};
+      const baseMetrics = calculateSmartETA(
+        summary.totalDistance || 0,
+        summary.totalTime || 0
+      );
+      const penalties = calculateRouteHazardPenalties(route.coordinates);
+      const adjustedETA = Number(baseMetrics.rawMins) + penalties.totalPenaltyMins;
+
+      if (adjustedETA < bestTotalETA) {
+        bestTotalETA = adjustedETA;
+        bestMetrics = baseMetrics;
+        bestPenalties = penalties;
+      }
+    });
+
+    if (!bestMetrics) return;
+
+    const finalMins = Math.max(1, Math.round(bestTotalETA));
+    const smartMetrics = {
+      distanceKm: bestMetrics.distanceKm,
+      timeMins: finalMins,
+      rawMins: bestTotalETA,
+      hazardPenalties: bestPenalties
+    };
 
     lastRouteMetrics = smartMetrics;
-    routeMetricsCache[etaCacheKey(startLatLng, ambulancePos)] = smartMetrics;
+    cacheRouteMetrics(etaCacheKey(startLatLng, ambulancePos), smartMetrics);
 
     if (activeCardElement) {
       let subSpan = activeCardElement.querySelector('.card-sub');
 
       if (subSpan) {
-        subSpan.textContent = t("card_eta", {
+        let text = t("card_eta", {
           min: smartMetrics.timeMins,
           km: smartMetrics.distanceKm
         });
+        if (bestPenalties && bestPenalties.hazardCount > 0) {
+          text += ` ⚠️ (+${bestPenalties.totalPenaltyMins}m)`;
+        }
+        subSpan.textContent = text;
       }
     }
 
@@ -834,13 +1040,19 @@ function RouteToAmbulance(ambulancePos, ambulanceName, cardElement) {
   routingControl.addTo(map);
 }
 
+// [FIX] Gom việc xóa marker hazard về một chỗ (dùng khi đổi ngôn ngữ / đăng nhập / đăng xuất)
+function clearPotholeMarkers() {
+  for (const id in potholeMarkers) {
+    map.removeLayer(potholeMarkers[id]);
+    delete potholeMarkers[id];
+  }
+}
+
 function refreshMapTexts() {
   currentMarkers.forEach(marker => {
     if (!marker.ambName) return;
 
-    marker.setTooltipContent(
-      `${localizeProvince(marker.provinceName)} - ${localizeName(marker.ambName)}`
-    );
+    marker.setTooltipContent(ambulanceTooltipHtml(marker.provinceName, marker.ambName));
 
     let el = marker.getElement();
     if (el) el.title = localizeName(marker.ambName);
@@ -854,11 +1066,7 @@ function refreshMapTexts() {
     );
   }
 
-  
-  for (const id in potholeMarkers) {
-    map.removeLayer(potholeMarkers[id]);
-    delete potholeMarkers[id];
-  }
+  clearPotholeMarkers();
   renderPotholes();
 }
 
@@ -866,9 +1074,64 @@ function refreshMapTexts() {
 
 
 let liveRefreshTimer = null;
+const LIVE_REFRESH_MS = 4500;
+const MARKER_ANIM_MS = 900;
+const MARKER_ANIM_MIN_M = 8;
+const MARKER_ANIM_MAX_M = 500;
+const ROUTE_RECALC_MIN_M = 18;
+const markerAnimFrames = new WeakMap();
+let lastRoutedAmbPos = null;
+
+function animateMarkerTo(marker, targetLatLng) {
+  if (!marker || !targetLatLng) return;
+
+  const prevRaf = markerAnimFrames.get(marker);
+  if (prevRaf) {
+    cancelAnimationFrame(prevRaf);
+    markerAnimFrames.delete(marker);
+  }
+
+  const startLatLng = marker.getLatLng();
+  if (!startLatLng || typeof startLatLng.distanceTo !== "function") {
+    marker.setLatLng(targetLatLng);
+    return;
+  }
+
+  const distM = startLatLng.distanceTo(targetLatLng);
+  if (distM < MARKER_ANIM_MIN_M || distM > MARKER_ANIM_MAX_M || typeof requestAnimationFrame !== "function") {
+    marker.setLatLng(targetLatLng);
+    return;
+  }
+
+  const startTime = performance.now();
+  const fromLat = startLatLng.lat;
+  const fromLng = startLatLng.lng;
+  const toLat = targetLatLng.lat;
+  const toLng = targetLatLng.lng;
+
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / MARKER_ANIM_MS);
+    // Ease-out cubic for smooth arrival without overshoot
+    const eased = 1 - Math.pow(1 - t, 3);
+    marker.setLatLng([
+      fromLat + (toLat - fromLat) * eased,
+      fromLng + (toLng - fromLng) * eased
+    ]);
+
+    if (t < 1) {
+      markerAnimFrames.set(marker, requestAnimationFrame(step));
+    } else {
+      marker.setLatLng([toLat, toLng]);
+      markerAnimFrames.delete(marker);
+    }
+  };
+
+  markerAnimFrames.set(marker, requestAnimationFrame(step));
+}
 
 function applyLivePosition(province, id, lat, lng) {
   if (province !== currentProvince) return;
+  if (typeof lat !== "number" || typeof lng !== "number" || Number.isNaN(lat) || Number.isNaN(lng)) return;
 
   const amb = (globalTransportData[province] || []).find(a => a.id === id);
   if (!amb) return;
@@ -877,9 +1140,13 @@ function applyLivePosition(province, id, lat, lng) {
   amb.pos[1] = lng;
 
   const marker = currentMarkers.find(m => m.ambId === id);
-  if (marker) marker.setLatLng(amb.pos);
+  if (marker) {
+    animateMarkerTo(marker, L.latLng(lat, lng));
+  }
 
-  if (!liveRefreshTimer) liveRefreshTimer = setTimeout(refreshAfterLive, 10000);
+  if (!liveRefreshTimer) {
+    liveRefreshTimer = setTimeout(refreshAfterLive, LIVE_REFRESH_MS);
+  }
 }
 
 function refreshAfterLive() {
@@ -889,9 +1156,14 @@ function refreshAfterLive() {
     calculateAllAmbulancesETA(currentAmbulanceData, true);
   }
 
-  if (routingControl && selectedAmbulance) {
-    routingControl.options.fitSelectedRoutes = false;
-    routingControl.spliceWaypoints(1, 1, L.latLng(selectedAmbulance.pos));
+  if (routingControl && selectedAmbulance && Array.isArray(selectedAmbulance.pos) && selectedAmbulance.pos.length >= 2) {
+    const nextEnd = L.latLng(selectedAmbulance.pos[0], selectedAmbulance.pos[1]);
+    const movedEnough = !lastRoutedAmbPos || lastRoutedAmbPos.distanceTo(nextEnd) >= ROUTE_RECALC_MIN_M;
+    if (movedEnough) {
+      lastRoutedAmbPos = nextEnd;
+      routingControl.options.fitSelectedRoutes = false;
+      routingControl.spliceWaypoints(0, 1, nextEnd);
+    }
   }
 }
 
@@ -1008,7 +1280,7 @@ function getSpreadHazardLatLng(lat, lng, placedPoints) {
   }
 
   const idx = placedPoints.length;
-  const angle = idx * 2.399963229728653; 
+  const angle = idx * 2.399963229728653;
   const offsetPt = L.point(
     basePt.x + Math.cos(angle) * HAZARD_SPREAD_RADIUS_PX,
     basePt.y + Math.sin(angle) * HAZARD_SPREAD_RADIUS_PX
@@ -1071,7 +1343,6 @@ function renderPotholes() {
       popupWrap.appendChild(metaEl);
     }
 
-    
     if (driverUser) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -1145,6 +1416,7 @@ async function ReportAtCurrentPos(type) {
     setReportStatus(t("report_sent"), "var(--success)");
   } catch (e) {
     console.error("Report failed:", e);
+    lastPotholeReportAt = 0; // [FIX] báo lỗi thì cho phép thử lại ngay, không bị chặn 10s
     setReportStatus(t("report_failed"), "var(--danger)");
   }
 }
@@ -1158,10 +1430,6 @@ function getPotholeCooldowns() {
   try { return JSON.parse(localStorage.getItem(POTHOLE_CD_KEY)) || {}; } catch (e) { return {}; }
 }
 
-function getPotholeCooldown(id) {
-  return getPotholeCooldowns()[id] || 0;
-}
-
 function setPotholeCooldown(id) {
   const c = getPotholeCooldowns();
   c[id] = Date.now();
@@ -1170,29 +1438,43 @@ function setPotholeCooldown(id) {
   try { localStorage.setItem(POTHOLE_CD_KEY, JSON.stringify(c)); } catch (e) {}
 }
 
-function checkNearbyPotholes() {
-  if (!driverUser || !currentProvince) return;
-  if (!Array.isArray(simulatedPos) || simulatedPos.length < 2) return;
+function getPotholeCooldown(id) {
+  return getPotholeCooldowns()[id] || 0;
+}
 
-  const list = potholesByProvince[currentProvince] || [];
+function checkNearbyPotholes() {
+  if (!driverUser) return;
+  if (!Array.isArray(simulatedPos) || simulatedPos.length < 2) return;
+  if (typeof showPotholeVerifyToast !== "function") return;
+
+  // [FIX] Dùng cùng tỉnh với nơi dữ liệu hazard đang được theo dõi/hiển thị
+  const province = potholeProvinceForReport();
+  if (!province) return;
+
+  const list = potholesByProvince[province] || [];
   if (!list.length) return;
 
   const me = L.latLng(simulatedPos[0], simulatedPos[1]);
   const now = Date.now();
+  const cooldowns = getPotholeCooldowns(); // [FIX] đọc localStorage một lần thay vì mỗi hazard
 
   for (const p of list) {
     if (typeof p.lat !== "number" || typeof p.lng !== "number") continue;
     if (p.reportedBy === driverUser.uid) continue;
     if (p.verifiedAt && now - p.verifiedAt < POTHOLE_VERIFY_COOLDOWN_MS) continue;
-    const cd = getPotholeCooldown(p.id);
+
+    const cd = cooldowns[p.id] || 0;
     if (cd && now - cd < POTHOLE_DISMISS_COOLDOWN_MS) continue;
+
+    // [FIX] Không bật lại toast cho cùng một hazard liên tục mỗi lần GPS cập nhật
+    const shownAt = potholeToastShownAt[p.id] || 0;
+    if (now - shownAt < POTHOLE_TOAST_REPEAT_MS) continue;
 
     const dist = me.distanceTo(L.latLng(p.lat, p.lng));
     if (dist <= POTHOLE_NOTIFY_RADIUS_M) {
-      if (typeof showPotholeVerifyToast === "function") {
-        showPotholeVerifyToast(currentProvince, p, Math.round(dist));
-      }
-      return; 
+      potholeToastShownAt[p.id] = now;
+      showPotholeVerifyToast(province, p, Math.round(dist));
+      return;
     }
   }
 }
@@ -1202,9 +1484,6 @@ function checkNearbyPotholes() {
 let currentRole = "user";
 let driverGpsWatchId = null;
 let simulatedPos = [10.38399, 105.43734];
-
-let driverUser = null;              
-let driverPublishedProvince = null; 
 
 let followDriverMap = true;
 let userPannedMap = false;
@@ -1269,14 +1548,19 @@ function startDriverGpsWatch() {
   driverGpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
       const accuracy = pos.coords.accuracy || 0;
-      if (!firstFix && accuracy > 1000) return;
+      if (!firstFix && accuracy > 60) {
+        console.warn("Bỏ qua tọa độ do nhiễu GPS lớn:", accuracy);
+        return;
+      }
 
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
       const distMeters = L.latLng(lat, lng).distanceTo(L.latLng(simulatedPos[0], simulatedPos[1]));
-      const moved = !firstFix && distMeters > 5;
+      const moved = !firstFix && distMeters > 8;
 
-      simulatedPos = [lat, lng];
+      if (firstFix || moved) {
+        simulatedPos = [lat, lng];
+      }
 
       if (firstFix) {
         firstFix = false;
@@ -1284,14 +1568,13 @@ function startDriverGpsWatch() {
         followDriverMap = true;
         UpdateDriverStatus(false);
         if (typeof map !== "undefined" && map) {
-          
           map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
         }
         setDriverMsg("Đang đứng yên tại vị trí thực tế.", "var(--success)");
       } else if (moved) {
         UpdateDriverStatus(false);
         if (followDriverMap && !userPannedMap && typeof map !== "undefined" && map) {
-          map.panTo(simulatedPos, { animate: true, duration: 0.4 });
+          map.panTo(simulatedPos, { animate: true, duration: 0.5 });
         }
         setDriverMsg("Đang di chuyển theo GPS thực tế...", "var(--success)");
       }
@@ -1302,36 +1585,41 @@ function startDriverGpsWatch() {
     },
     {
       enableHighAccuracy: true,
-      maximumAge: 2000,
+      maximumAge: 1000,
       timeout: 10000
     }
   );
+}
+
+function RecenterDriverMap() {
+  userPannedMap = false;
+  followDriverMap = true;
+  if (typeof map !== "undefined" && map && Array.isArray(simulatedPos) && simulatedPos.length >= 2) {
+    map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
+  }
 }
 
 const DRIVER_CRED_KEY = "resqtrack-driver-cred";
 
 function saveDriverCredential() {
   const emailEl = document.getElementById("authEmail");
-  const passEl = document.getElementById("authPassword");
-  if (!emailEl || !passEl) return;
+  if (!emailEl) return;
 
   const email = emailEl.value.trim();
-  const password = passEl.value;
-  if (!email || !password) return;
+  if (!email) return;
 
   try {
-    localStorage.setItem(DRIVER_CRED_KEY, JSON.stringify({ email, password }));
+    localStorage.setItem(DRIVER_CRED_KEY, JSON.stringify({ email }));
   } catch (e) {}
 }
 
 function loadDriverCredential() {
   try {
     const c = JSON.parse(localStorage.getItem(DRIVER_CRED_KEY));
-    if (c && c.email && c.password) return c;
+    if (c && c.email) return { email: c.email, password: "" };
   } catch (e) {}
   return null;
 }
-
 
 let authMode = "signin";
 
@@ -1347,7 +1635,6 @@ function setAuthMode(mode) {
   document.getElementById("authSignupFields").hidden = !signup;
   document.getElementById("authName").required = signup;
   document.getElementById("authPhone").required = signup;
-  document.getElementById("authPhone").required = signup;
   document.getElementById("authIdCard").required = signup;
   document.getElementById("authFace").required = signup;
   document.getElementById("authPassword").autocomplete = signup ? "new-password" : "current-password";
@@ -1357,8 +1644,6 @@ function setAuthMode(mode) {
 
   setAuthError("");
   applyStaticTranslations();
-
-  
 }
 
 function ToggleAuthMode() {
@@ -1511,7 +1796,11 @@ async function SubmitAuth(event) {
   setAuthError("");
 
   try {
-      if (authMode === "signup") {
+    if (authMode === "signup") {
+      // [FIX] Kiểm tra/nén ảnh TRƯỚC (nhanh, cục bộ) rồi mới chờ GPS (tối đa 8s),
+      // để báo lỗi thiếu/sai file ngay thay vì bắt người dùng chờ định vị xong mới biết
+      const docs = await readVerificationDocs();
+
       const hint = document.getElementById("authHint");
       if (hint) hint.textContent = t("auth_locating");
 
@@ -1519,8 +1808,6 @@ async function SubmitAuth(event) {
 
       if (hint) hint.textContent = t("auth_loc_hint");
       if (document.getElementById("authBackdrop").hidden) return;
-
-      const docs = await readVerificationDocs();
 
       await window.driverAuth.signUp(email, password, {
         name: document.getElementById("authName").value.trim(),
@@ -1556,7 +1843,7 @@ async function SubmitAuth(event) {
 }
 
 async function DriverSignOut() {
-  
+
   stopDriverGpsWatch();
 
   if (driverUser && driverPublishedProvince && window.removeDriverLive) {
@@ -1579,8 +1866,8 @@ let audioCtx = null;
 
 function shouldTrackBusyAmbulance(province, id) {
   if (!id) return false;
-  if (id === getDriverId()) return true;          // driver's own car
-  if (activeCallId && activeCallId === id) return true; // requesting patient
+  if (id === getDriverId()) return true;
+  if (activeCallId && activeCallId === id) return true;
   return false;
 }
 window.shouldTrackBusyAmbulance = shouldTrackBusyAmbulance;
@@ -1615,23 +1902,27 @@ async function CallOnSystem() {
     await window.callApi.sendCall(activeCallId, { lat: locfound.lat, lng: locfound.lng });
   } catch (e) {
     console.error("Send call failed:", e);
+    activeCallId = null; // [FIX] gửi thất bại thì không được giữ id (nếu không xe đó bị coi là đang theo dõi busy)
     alert(t("call_failed"));
     return;
   }
 
   OpenCallStatus(t("call_sent_title"), t("call_sent_text"));
 
-  if (callWatchOff) callWatchOff();
-  callWatchOff = window.watchCall(activeCallId, (call) => {
-    if (!call || callAccepted) return;
-    if (call.status === "accepted") {
-      callAccepted = true;
-      setCallStatusText(t("call_accepted_title"), t("call_accepted_text"));
-      if (selectedAmbulance && selectedAmbulance.id === activeCallId) {
-        RouteToAmbulance(selectedAmbulance.pos, selectedAmbulance.name, activeCardElement);
+  if (callWatchOff) { callWatchOff(); callWatchOff = null; }
+
+  if (typeof window.watchCall === "function") {
+    callWatchOff = window.watchCall(activeCallId, (call) => {
+      if (!call || callAccepted) return;
+      if (call.status === "accepted") {
+        callAccepted = true;
+        setCallStatusText(t("call_accepted_title"), t("call_accepted_text"));
+        if (selectedAmbulance && selectedAmbulance.id === activeCallId) {
+          RouteToAmbulance(selectedAmbulance.pos, selectedAmbulance.name, activeCardElement);
+        }
       }
-    }
-  });
+    });
+  }
 }
 
 async function CloseCallStatus() {
@@ -1720,6 +2011,19 @@ async function DriverAcceptCall() {
   routeDriverToPatient(call.fromLat, call.fromLng);
 }
 
+// [FIX] Dọn điểm bệnh nhân + tuyến đường của tài xế (khi đăng xuất / hết bận)
+function clearPatientRoute() {
+  if (!patientMarker) return;
+
+  map.removeLayer(patientMarker);
+  patientMarker = null;
+
+  if (routingControl) {
+    map.removeControl(routingControl);
+    routingControl = null;
+  }
+}
+
 function routeDriverToPatient(lat, lng) {
   if (!window.L || !L.Routing) {
     alert(t("alert_routing_lib"));
@@ -1750,10 +2054,20 @@ function routeDriverToPatient(lat, lng) {
     addWaypoints: false,
     draggableWaypoints: false,
     fitSelectedRoutes: true,
-    showAlternatives: false,
+    showAlternatives: true,
     createMarker: function () { return null; },
     lineOptions: {
-      styles: [{ color: '#3b82f6', opacity: 1, weight: 8, lineCap: 'round', lineJoin: 'round' }]
+      missingRouteTolerance: 0,
+      styles: [
+        { color: '#1e40af', opacity: 0.9, weight: 9, lineCap: 'round', lineJoin: 'round' },
+        { color: '#3b82f6', opacity: 1, weight: 6, lineCap: 'round', lineJoin: 'round' }
+      ]
+    },
+    altLineOptions: {
+      styles: [
+        { color: '#64748b', opacity: 0.7, weight: 8, lineCap: 'round', lineJoin: 'round' },
+        { color: '#cbd5e1', opacity: 0.9, weight: 5, lineCap: 'round', lineJoin: 'round' }
+      ]
     }
   });
 
@@ -1762,12 +2076,22 @@ function routeDriverToPatient(lat, lng) {
 
 window.onDriverAuthChanged = async function (user) {
   if (!user) {
+    const wasDriver = !!driverUser;
+
     driverUser = null;
     driverPublishedProvince = null;
     stopDriverGpsWatch();
     document.body.classList.remove("driver-mode");
     if (stopCallWatch) { stopCallWatch(); stopCallWatch = null; }
     hideIncomingCall();
+
+    if (wasDriver) {
+      clearPatientRoute();
+      // [FIX] Xóa marker cũ để popup không còn nút "xóa hazard" của tài xế,
+      // và theo dõi lại hazard của tỉnh đang xem
+      clearPotholeMarkers();
+      watchPotholes(currentProvince, true);
+    }
     renderPotholes();
     return;
   }
@@ -1781,6 +2105,9 @@ window.onDriverAuthChanged = async function (user) {
     console.warn("Could not load driver profile:", e);
   }
 
+  // [FIX] Người dùng có thể đã đăng xuất trong lúc đang tải profile
+  if (driverUser !== user) return;
+
   document.getElementById("driverAccount").textContent = user.email;
   document.getElementById("driverName").value = profile.name || user.email;
   document.getElementById("driverPhone").value = profile.phone || "";
@@ -1791,13 +2118,16 @@ window.onDriverAuthChanged = async function (user) {
   document.body.classList.add("driver-mode");
   startDriverGpsWatch();
   UpdateDriverStatus(false);
-  if (window.watchPotholesForProvince) {
-    window.watchPotholesForProvince(potholeProvinceForReport() || currentProvince);
-  }
+
+  watchPotholes(potholeProvinceForReport() || currentProvince, true);
+
   if (window.watchCall) {
     if (stopCallWatch) stopCallWatch();
     stopCallWatch = window.watchCall(user.uid, HandleIncomingCall);
   }
+
+  // [FIX] Tạo lại marker để popup có nút "xóa hazard" cho tài xế
+  clearPotholeMarkers();
   renderPotholes();
 };
 
@@ -1852,10 +2182,18 @@ function UpdateDriverStatus(shouldPan = false) {
     pos: [...simulatedPos]
   };
 
-  
   if (driverPublishedProvince && (driverPublishedProvince !== province || status === "offline")) {
+    const oldProvince = driverPublishedProvince;
+
     if (typeof window.removeDriverLive === "function") {
-      window.removeDriverLive(driverPublishedProvince, car.id);
+      window.removeDriverLive(oldProvince, car.id);
+    }
+
+    // [FIX] Đổi tỉnh thì phải xóa xe khỏi danh sách tỉnh cũ (trước đây xe "ma" còn mãi)
+    if (oldProvince !== province && Array.isArray(globalTransportData[oldProvince])) {
+      globalTransportData[oldProvince] = globalTransportData[oldProvince].filter(
+        (item) => item.id !== car.id
+      );
     }
     driverPublishedProvince = null;
   }
@@ -1872,14 +2210,18 @@ function UpdateDriverStatus(shouldPan = false) {
     });
   }
 
-  if (driverGpsWatchId !== null) return;
-  if (status === "busy") {
-    setDriverMsg(`Xe (${province}) đang bận - đã ẩn khỏi danh sách sẵn sàng.`, "var(--accent)");
-  } else if (status === "available") {
-    setDriverMsg(`Xe (${province}) đang sẵn sàng trên bản đồ.`, "var(--success)");
-  } else {
-    setDriverMsg(`Xe (${province}) đang tạm ngưng hoạt động.`, "var(--subtext)");
+  // [FIX] Trước đây `return` sớm khi GPS đang chạy nên checkNearbyPotholes() KHÔNG BAO GIỜ
+  // được gọi khi theo dõi GPS thực tế. Giờ chỉ bỏ qua phần hiển thị thông báo.
+  if (driverGpsWatchId === null) {
+    if (status === "busy") {
+      setDriverMsg(`Xe (${province}) đang bận - đã ẩn khỏi danh sách sẵn sàng.`, "var(--accent)");
+    } else if (status === "available") {
+      setDriverMsg(`Xe (${province}) đang sẵn sàng trên bản đồ.`, "var(--success)");
+    } else {
+      setDriverMsg(`Xe (${province}) đang tạm ngưng hoạt động.`, "var(--subtext)");
+    }
   }
+
   checkNearbyPotholes();
 }
 
@@ -2049,9 +2391,15 @@ function onCareChanged() {
       if ((id === "driverName" || id === "driverPhone" || id === "driverProvince") && driverUser && window.driverAuth) {
         saveDriverProfile();
       }
+
+      // [FIX] Hết bận thì xóa điểm bệnh nhân + tuyến đường cũ
+      if (id === "driverStatus" && el.value !== "busy") {
+        clearPatientRoute();
+      }
+
       UpdateDriverStatus(id === "driverProvince");
-      if (id === "driverProvince" && typeof window.watchPotholesForProvince === "function") {
-        window.watchPotholesForProvince(potholeProvinceForReport() || currentProvince);
+      if (id === "driverProvince") {
+        watchPotholes(potholeProvinceForReport() || currentProvince);
       }
     });
   });

@@ -80,33 +80,12 @@ setTimeout(
   CATALOG_TIMEOUT_MS
 );
 
-onValue(ref(rtdb, "catalogVersion"), async (snap) => {
-  const version = snap.val();
-
-  try {
-    const cached = cachedCatalog(version);
-    if (cached) {
-      if (!catalogShown) showCatalog(cached);
-      return;
-    }
-
-    const data = await fetchCatalog(version);
-    liveProvince = null;
-    showCatalog(data);
-  } catch (e) {
-    fallbackToLocal(e);
-  }
-}, (err) => fallbackToLocal(err));
-
-
-
-
 setTimeout(() => {
   if (catalogShown) return;
-  const data = anyCachedCatalog();
-  if (data) {
+  const cached = anyCachedCatalog();
+  if (cached) {
     console.log("[catalog] Showing last-session cache (awaiting Firebase)");
-    showCatalog(data);
+    showCatalog(cached);
   }
 }, 0);
 
@@ -116,14 +95,11 @@ onValue(ref(rtdb, "catalogVersion"), async (snap) => {
   try {
     const data = cachedCatalog(version) || await fetchCatalog(version);
     liveProvince = null;
-    catalogShown = true;
-    if (typeof applyCatalog === "function") applyCatalog(data);
+    showCatalog(data);
   } catch (e) {
     fallbackToLocal(e);
   }
 }, (err) => fallbackToLocal(err));
-
-
 
 let liveProvince = null;
 let liveRef = null;
@@ -275,7 +251,7 @@ window.driverAuth = {
     return (await get(ref(rtdb, `drivers/${uid}`))).val();
   },
 
-  saveProfile: (uid, profile) => set(ref(rtdb, `drivers/${uid}`), profile)
+  saveProfile: (uid, profile) => update(ref(rtdb, `drivers/${uid}`), profile)
 };
 
 window.callApi = {

@@ -292,10 +292,14 @@ function renderInfoBox() {
         if (!amb) {
             etaElement.textContent = t("eta_idle");
         } else if (lastRouteMetrics) {
-            etaElement.innerHTML = t("eta_detail", {
+            let html = t("eta_detail", {
                 min: lastRouteMetrics.timeMins,
                 km: lastRouteMetrics.distanceKm
             });
+            if (lastRouteMetrics.hazardPenalties && lastRouteMetrics.hazardPenalties.hazardCount > 0) {
+                html += `<br><span style="color: var(--danger); font-weight: 500;">⚠️ Có ${lastRouteMetrics.hazardPenalties.hazardCount} sự cố trên tuyến (+${lastRouteMetrics.hazardPenalties.totalPenaltyMins} phút)</span>`;
+            }
+            etaElement.innerHTML = html;
         } else {
             etaElement.textContent = t("eta_calculating");
         }
