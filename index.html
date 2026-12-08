@@ -67,9 +67,9 @@
     </div>
     <div class="field">
       <select id="driverProvince">
-        <option value="Cần Thơ" selected>Cần Thơ</option>
+        <option value="An Giang" selected>An Giang</option>
+        <option value="Cần Thơ">Cần Thơ</option>
         <option value="Hồ Chí Minh">Hồ Chí Minh</option>
-        <option value="An Giang">An Giang</option>
         <option value="Vĩnh Long">Vĩnh Long</option>
         <option value="Đồng Tháp">Đồng Tháp</option>
         <option value="Hà Nội">Hà Nội</option>
@@ -105,10 +105,51 @@
     <p id="driverStatusMsg" class="driver-status-msg"></p>
   </aside>
 
+  <!-- Incident report menu (driver only, right side) -->
+  <aside id="reportmenu">
+    <div class="panel-header report-header" onclick="ToggleReportDrawer(event)" role="button" tabindex="0">
+      <div class="brand">
+        <h2 data-i18n="report_title">Báo cáo sự cố</h2>
+      </div>
+      <span class="drawer-chevron" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+      </span>
+    </div>
+
+    <div class="report-body">
+      <div class="field report-note-field">
+        <input type="text" id="hazardNote" maxlength="80" placeholder=" ">
+        <label for="hazardNote" data-i18n="report_note_placeholder">Ghi chú ngắn (tùy chọn)...</label>
+      </div>
+
+      <fieldset class="report-box">
+        <legend data-i18n="hazard_pothole">Ổ gà</legend>
+        <button type="button" class="action-btn report-btn" onclick="ReportAtCurrentPos('pothole')" data-i18n="hazard_report_here">📍 Báo cáo tại đây</button>
+      </fieldset>
+
+      <fieldset class="report-box">
+        <legend data-i18n="report_hazard_title">Nguy hiểm khác</legend>
+        <select id="hazardType" class="report-select">
+          <option value="accident" data-i18n="hazard_accident">Tai nạn</option>
+          <option value="flooding" data-i18n="hazard_flooding">Ngập nước</option>
+          <option value="debris" data-i18n="hazard_debris">Vật cản</option>
+          <option value="closure" data-i18n="hazard_closure">Đường đóng</option>
+        </select>
+        <button type="button" class="action-btn report-btn" onclick="ReportHazardAtCurrentPos()" data-i18n="hazard_report_here">📍 Báo cáo tại đây</button>
+      </fieldset>
+
+      <div id="hazardList" class="hazard-list" aria-live="polite"></div>
+      <p class="report-status"></p>
+    </div>
+  </aside>
+
   <div class="map-hud-controls">
     <button id="langtoggle" type="button" onclick="ToggleLanguage()" title="Switch language">EN</button>
     <button id="themetoggle" type="button" onclick="ToggleTheme()" data-i18n-title="tt_theme" title="Toggle Theme">🌙</button>
     <button id="satellitetoggle" type="button" onclick="ToggleSatellite()" data-i18n-title="tt_satellite" title="Satellite View">🛰️</button>
+    <button id="savesatbtn" type="button" onclick="SaveSatelliteArea()"
+        data-i18n-title="save_offline_view" title="Save current view for offline"
+        style="display:none;">💾</button>
   </div>
 
   <div class="zoom-controls">
@@ -180,5 +221,14 @@
   <script src="script.js"></script>
   <script src="scriptui.js"></script>
   <script type="module" src="firebase-data.js" onerror="loadLocalData()"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function (err) {
+          console.warn("Service worker registration failed:", err);
+        });
+      });
+    }
+  </script>
 </body>
 </html>

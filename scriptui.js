@@ -9,6 +9,17 @@ const CARE_ICONS = {
     splint: "🦴"
 };
 
+function hazardLabel(type) {
+  const key = {
+    pothole: "hazard_pothole",
+    accident: "hazard_accident",
+    flooding: "hazard_flooding",
+    debris: "hazard_debris",
+    closure: "hazard_closure"
+  }[type] || "hazard_pothole";
+  return t(key);
+}
+
 const CARE_NOTES_SOURCE_LANG = "vi";
 
 const careNotesCache = {};
@@ -391,3 +402,87 @@ function refreshLanguageUI() {
 applyStaticTranslations();
 updateLangButton();
 renderInfoBox();
+
+/* ---- Pothole verify toast (driver, near an active pothole) ---- */
+
+let activePotholeToast = null;
+
+function showPotholeVerifyToast(province, pothole, distanceM) {
+  if (activePotholeToast && activePotholeToast.dataset.pid === pothole.id) return;
+  dismissPotholeToast();
+
+  if (navigator.vibrate) {
+    try { navigator.vibrate([120, 60, 120]); } catch (e) {}
+  }
+
+  const toast = document.createElement("div");
+  toast.className = "pothole-toast";
+  toast.dataset.pid = pothole.id;
+
+  const title = document.createElement("div");
+  title.className = "pt-title";
+  title.textContent = t("hazard_toast_title", {
+    what: hazardLabel(pothole.type),
+    m: distanceM
+  });
+
+  toast.appendChild(title);
+
+  if (pothole.note) {
+    const note = document.createElement("div");
+    note.className = "pt-sub";
+    note.textContent = pothole.note;
+    toast.appendChild(note);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "pt-actions";
+
+  const still = document.createElement("button");
+  still.type = "button";
+  still.className = "text-btn";
+  still.textContent = t("pothole_still_there");
+  still.onclick = async () => {
+    setPotholeCooldown(pothole.id);
+    try { await window.potholeApi.verifyStillThere(province, pothole.id); } catch (e) {}
+    dismissPotholeToast();
+  };
+
+  const fixed = document.createElement("button");
+  fixed.type = "button";
+  fixed.className = "action-btn";
+  fixed.style.height = "38px";
+  fixed.style.padding = "0 14px";
+  fixed.textContent = t("pothole_fixed");
+  fixed.onclick = async () => {
+    setPotholeCooldown(pothole.id);
+    try { await window.potholeApi.remove(province, pothole.id); } catch (e) {}
+    dismissPotholeToast();
+  };
+
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "close-btn";
+  close.textContent = "✕";
+  close.onclick = () => {
+    setPotholeCooldown(pothole.id);
+    dismissPotholeToast();
+  };
+
+  actions.append(still, fixed, close);
+  toast.appendChild(actions);
+  document.body.appendChild(toast);
+  activePotholeToast = toast;
+
+  toast._timer = setTimeout(() => {
+    setPotholeCooldown(pothole.id);
+    dismissPotholeToast();
+  }, 35000);
+}
+
+function dismissPotholeToast() {
+  if (!activePotholeToast) return;
+  if (activePotholeToast._timer) clearTimeout(activePotholeToast._timer);
+  activePotholeToast.remove();
+  activePotholeToast = null;
+}
