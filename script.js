@@ -37,15 +37,15 @@ function ToggleDrawer() {
   const menu = document.getElementById("mainmenu");
   if (!menu) return;
 
-  // Phones: bottom sheet expands. Desktop: side panel slides off to the left.
+  
   menu.classList.toggle(window.innerWidth > 768 ? "collapsed" : "expanded");
 }
 
 function ToggleDriverDrawer(event) {
-  // The sign-out button lives in the header; let it do its own thing.
+  
   if (event && event.target.closest && event.target.closest("button")) return;
 
-  // Collapsing the driver panel is a mobile-only affordance.
+  
   if (window.innerWidth > 768) return;
 
   const menu = document.getElementById("drivermenu");
@@ -62,7 +62,7 @@ let mapOptions = {
 
 let map = new L.map("map", mapOptions);
 
-// OpenStreetMap standard raster tiles.
+
 const OSM_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 const OSM_ATTRIBUTION =
@@ -82,7 +82,7 @@ const osmDarkLayer = L.tileLayer(OSM_TILES, {
 
 let cartoLayer = null;
 
-// Kept name for ToggleTheme / initTheme call sites.
+
 function applyVectorTheme(isDark) {
   if (activeBase === "satellite") return;
 
@@ -93,11 +93,11 @@ function applyVectorTheme(isDark) {
   cartoLayer.addTo(map);
 }
 
-// CARTO key — only used by the satellite labels overlay now.
+
 const CARTO_KEY = "cb1_5fwb_1_daad9535186f86343eb1a022";
 const LABEL_TILES = `https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png?key=${CARTO_KEY}`;
 
-// Esri World Imagery — high-resolution aerial/satellite base
+
 const ESRI_IMAGERY_TILES =
   "https://server.arcgisonline.com/ArcGIS/rest/services/" +
   "World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -164,7 +164,7 @@ function ToggleSatellite() {
   updateSatSaveButton();
 }
 
-/* ---- Satellite offline: tile enumeration + prefetch ---- */
+
 
 function lngToTileX(lng, z) {
   return Math.floor((lng + 180) / 360 * Math.pow(2, z));
@@ -177,7 +177,7 @@ function latToTileY(lat, z) {
   );
 }
 
-// Esri tile URL — note {z}/{y}/{x} order (y before x).
+
 function esriTileUrl(z, x, y) {
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 }
@@ -200,8 +200,8 @@ function enumerateSatTiles(bounds, z, cap) {
 }
 
 let saveSatBusy = false;
-const SAT_ZOOM_LEVELS = 3;     // current + 2 deeper
-const SAT_TOTAL_CAP = 800;     // hard ceiling per save
+const SAT_ZOOM_LEVELS = 3;     
+const SAT_TOTAL_CAP = 800;     
 
 function setSaveSatStatus(text) {
   const btn = document.getElementById("savesatbtn");
@@ -230,7 +230,7 @@ async function SaveSatelliteArea() {
 
   const bounds = map.getBounds();
   const z0 = Math.round(map.getZoom());
-  const maxZ = 18; // Esri native limit
+  const maxZ = 18; 
   const urls = [];
 
   for (let dz = 0; dz < SAT_ZOOM_LEVELS; dz++) {
@@ -250,7 +250,7 @@ async function SaveSatelliteArea() {
   navigator.serviceWorker.controller.postMessage({ type: "CACHE_TILES", urls });
 }
 
-// Progress messages from the service worker
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (event) => {
     const msg = event.data;
@@ -313,15 +313,15 @@ try {
   if (raw && typeof raw.lat === "number" && typeof raw.lng === "number") savedUserLoc = raw;
 } catch (e) {}
 
-/* ---- Pothole & hazard state ---- */
+
 let potholesByProvince = {};
 let potholeMarkers = {};
 let lastPotholeReportAt = 0;
 
 const POTHOLE_NOTIFY_RADIUS_M = 200;
 const POTHOLE_DUPLICATE_RADIUS_M = 25;
-const POTHOLE_VERIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;   // server verifiedAt gate
-const POTHOLE_DISMISS_COOLDOWN_MS = 2 * 60 * 60 * 1000;   // client dismiss gate
+const POTHOLE_VERIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;   
+const POTHOLE_DISMISS_COOLDOWN_MS = 2 * 60 * 60 * 1000;   
 const POTHOLE_REPORT_THROTTLE_MS = 10000;
 const POTHOLE_CD_KEY = "resqtrack-pothole-cd";
 const HAZARD_MIN_PIXEL_GAP = 30;
@@ -341,8 +341,8 @@ function applyCatalog(dataraw) {
     province = savedUserLoc.province;
   }
 
-  // Restore the last known user position before loading the province, so the
-  // list computes ETAs from it on first render.
+  
+  
   if (savedUserLoc) {
     setUserLocation(
       L.latLng(savedUserLoc.lat, savedUserLoc.lng),
@@ -359,7 +359,7 @@ function applyCatalog(dataraw) {
   }
 }
 
-// Fallback when Firebase is unavailable
+
 function loadLocalData() {
   fetch("./transportationdata.json")
     .then(response => {
@@ -376,32 +376,32 @@ function loadProvinceData(provinceName) {
   if (!globalTransportData[provinceName]) return;
 
   currentProvince = provinceName;
-  let data = globalTransportData[provinceName];
+  const allData = globalTransportData[provinceName];
+  const availableData = allData.filter((a) => !a.status || a.status === "available");
 
   if (typeof addAmblist === 'function') {
-    addAmblist(data);
+    addAmblist(availableData);
   }
 
   currentMarkers.forEach(marker => map.removeLayer(marker));
   currentMarkers = [];
 
-  for (let i = 0; i < data.length; i++) {
-    if (!Array.isArray(data[i].pos) || data[i].pos.length < 2) continue;
+  for (let i = 0; i < allData.length; i++) {
+    if (!Array.isArray(allData[i].pos) || allData[i].pos.length < 2) continue;
 
-    let marker = new L.Marker(data[i].pos, {
-      title: localizeName(data[i].name),
+    let marker = new L.Marker(allData[i].pos, {
+      title: localizeName(allData[i].name),
       icon: ambulanceIcon,
       zIndexOffset: 500
     });
 
     marker.provinceName = provinceName;
-    marker.ambName = data[i].name;
-    marker.ambId = data[i].id;
+    marker.ambName = allData[i].name;
+    marker.ambId = allData[i].id;
 
-    // Live cars carry the driver's Firebase uid as id; only that driver's device matches.
-    const isOwnCar = !!data[i].id && data[i].id === getDriverId();
+    const isOwnCar = !!allData[i].id && allData[i].id === getDriverId();
 
-    marker.bindTooltip(`${localizeProvince(provinceName)} - ${localizeName(data[i].name)}`, {
+    marker.bindTooltip(`${localizeProvince(provinceName)} - ${localizeName(allData[i].name)}`, {
       direction: "bottom",
       permanent: true,
       className: isOwnCar ? "own-amb-tooltip" : ""
@@ -417,7 +417,6 @@ function loadProvinceData(provinceName) {
 
   saveLastLocation();
 
-  // Watch hazards for all users in the active province so both drivers and users see them.
   if (typeof window.watchPotholesForProvince === "function") {
     window.watchPotholesForProvince(provinceName);
   }
@@ -521,7 +520,7 @@ function setUserLocation(latlng, accuracy = null, opts = {}) {
   saveLastLocation();
 }
 
-// Disables the locate button and shows the top progress bar while a fix is pending
+
 function setLocatingUI(isLocating) {
   const btn = document.getElementById("locatebutton");
 
@@ -855,7 +854,7 @@ function refreshMapTexts() {
     );
   }
 
-  // Re-render hazard markers/list in the newly selected language.
+  
   for (const id in potholeMarkers) {
     map.removeLayer(potholeMarkers[id]);
     delete potholeMarkers[id];
@@ -864,7 +863,7 @@ function refreshMapTexts() {
 }
 
 
-/* ================= Live ambulance positions (from firebase-data.js) ================= */
+
 
 let liveRefreshTimer = null;
 
@@ -896,7 +895,7 @@ function refreshAfterLive() {
   }
 }
 
-/* ================= Pothole & hazard reports ================= */
+
 
 function ToggleReportDrawer(event) {
   if (event && event.target.closest && event.target.closest("button, select, input")) return;
@@ -1009,7 +1008,7 @@ function getSpreadHazardLatLng(lat, lng, placedPoints) {
   }
 
   const idx = placedPoints.length;
-  const angle = idx * 2.399963229728653; // golden angle for even radial separation
+  const angle = idx * 2.399963229728653; 
   const offsetPt = L.point(
     basePt.x + Math.cos(angle) * HAZARD_SPREAD_RADIUS_PX,
     basePt.y + Math.sin(angle) * HAZARD_SPREAD_RADIUS_PX
@@ -1072,7 +1071,7 @@ function renderPotholes() {
       popupWrap.appendChild(metaEl);
     }
 
-    // Only signed-in drivers can remove hazards from the map.
+    
     if (driverUser) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -1193,19 +1192,19 @@ function checkNearbyPotholes() {
       if (typeof showPotholeVerifyToast === "function") {
         showPotholeVerifyToast(currentProvince, p, Math.round(dist));
       }
-      return; // one toast at a time
+      return; 
     }
   }
 }
 
-/* ================= Driver state, GPS & account ================= */
+
 
 let currentRole = "user";
 let driverGpsWatchId = null;
 let simulatedPos = [10.38399, 105.43734];
 
-let driverUser = null;              // Firebase Auth user while a driver is signed in
-let driverPublishedProvince = null; // province whose live/ node currently holds this driver
+let driverUser = null;              
+let driverPublishedProvince = null; 
 
 let followDriverMap = true;
 let userPannedMap = false;
@@ -1285,7 +1284,7 @@ function startDriverGpsWatch() {
         followDriverMap = true;
         UpdateDriverStatus(false);
         if (typeof map !== "undefined" && map) {
-          // Zoom to the driver once per sign-in so they can see their own car.
+          
           map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
         }
         setDriverMsg("Đang đứng yên tại vị trí thực tế.", "var(--success)");
@@ -1309,7 +1308,30 @@ function startDriverGpsWatch() {
   );
 }
 
-/* ---- Driver account (Firebase Auth lives in firebase-data.js) ---- */
+const DRIVER_CRED_KEY = "resqtrack-driver-cred";
+
+function saveDriverCredential() {
+  const emailEl = document.getElementById("authEmail");
+  const passEl = document.getElementById("authPassword");
+  if (!emailEl || !passEl) return;
+
+  const email = emailEl.value.trim();
+  const password = passEl.value;
+  if (!email || !password) return;
+
+  try {
+    localStorage.setItem(DRIVER_CRED_KEY, JSON.stringify({ email, password }));
+  } catch (e) {}
+}
+
+function loadDriverCredential() {
+  try {
+    const c = JSON.parse(localStorage.getItem(DRIVER_CRED_KEY));
+    if (c && c.email && c.password) return c;
+  } catch (e) {}
+  return null;
+}
+
 
 let authMode = "signin";
 
@@ -1325,6 +1347,9 @@ function setAuthMode(mode) {
   document.getElementById("authSignupFields").hidden = !signup;
   document.getElementById("authName").required = signup;
   document.getElementById("authPhone").required = signup;
+  document.getElementById("authPhone").required = signup;
+  document.getElementById("authIdCard").required = signup;
+  document.getElementById("authFace").required = signup;
   document.getElementById("authPassword").autocomplete = signup ? "new-password" : "current-password";
   document.getElementById("authTitle").dataset.i18n = signup ? "auth_title_signup" : "auth_title_signin";
   document.getElementById("authSubmit").dataset.i18n = signup ? "auth_submit_signup" : "auth_submit_signin";
@@ -1332,6 +1357,8 @@ function setAuthMode(mode) {
 
   setAuthError("");
   applyStaticTranslations();
+
+  
 }
 
 function ToggleAuthMode() {
@@ -1340,8 +1367,19 @@ function ToggleAuthMode() {
 
 function OpenAuth() {
   setAuthMode("signin");
+
+  const cred = loadDriverCredential();
+  if (cred) {
+    document.getElementById("authEmail").value = cred.email;
+    document.getElementById("authPassword").value = cred.password;
+  }
+
   document.getElementById("authBackdrop").hidden = false;
-  document.getElementById("authEmail").focus();
+
+  const focusEl = cred
+    ? document.getElementById("authSubmit")
+    : document.getElementById("authEmail");
+  if (focusEl) focusEl.focus();
 }
 
 function CloseAuth() {
@@ -1385,7 +1423,7 @@ function nearestProvinceCenter(latlng) {
   return nearest;
 }
 
-// Asks for GPS during sign-up so the new driver starts in the right province.
+
 function locateProvinceForSignup() {
   return new Promise((resolve) => {
     if (!navigator.geolocation || typeof L === "undefined") {
@@ -1410,6 +1448,53 @@ function locateProvinceForSignup() {
   });
 }
 
+const AUTH_DOC_MAX_BYTES = 5 * 1024 * 1024;
+
+function compressImage(file, maxSize = 800, quality = 0.7) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxSize || h > maxSize) {
+          const scale = maxSize / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => reject(new Error("doc_invalid"));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error("doc_invalid"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function readVerificationDocs() {
+  const idEl = document.getElementById("authIdCard");
+  const faceEl = document.getElementById("authFace");
+  const idFile = idEl && idEl.files ? idEl.files[0] : null;
+  const faceFile = faceEl && faceEl.files ? faceEl.files[0] : null;
+
+  if (!idFile || !faceFile) throw new Error("missing_docs");
+  if (idFile.size > AUTH_DOC_MAX_BYTES || faceFile.size > AUTH_DOC_MAX_BYTES) {
+    throw new Error("doc_too_large");
+  }
+
+  const [idCard, facePhoto] = await Promise.all([
+    compressImage(idFile),
+    compressImage(faceFile)
+  ]);
+  return { idCard, facePhoto };
+}
+
 async function SubmitAuth(event) {
   event.preventDefault();
 
@@ -1426,7 +1511,7 @@ async function SubmitAuth(event) {
   setAuthError("");
 
   try {
-    if (authMode === "signup") {
+      if (authMode === "signup") {
       const hint = document.getElementById("authHint");
       if (hint) hint.textContent = t("auth_locating");
 
@@ -1435,10 +1520,14 @@ async function SubmitAuth(event) {
       if (hint) hint.textContent = t("auth_loc_hint");
       if (document.getElementById("authBackdrop").hidden) return;
 
+      const docs = await readVerificationDocs();
+
       await window.driverAuth.signUp(email, password, {
         name: document.getElementById("authName").value.trim(),
         phone: document.getElementById("authPhone").value.trim(),
-        province: province
+        province: province,
+        idCard: docs.idCard,
+        facePhoto: docs.facePhoto
       });
 
       if (province) {
@@ -1448,17 +1537,26 @@ async function SubmitAuth(event) {
     } else {
       await window.driverAuth.signIn(email, password);
     }
+    saveDriverCredential();
     CloseAuth();
   } catch (err) {
-    console.error("Driver auth error:", err);
-    setAuthError(authErrorText(err));
+    if (err && err.message === "missing_docs") {
+      setAuthError(t("err_missing_docs"));
+    } else if (err && err.message === "doc_too_large") {
+      setAuthError(t("err_doc_too_large"));
+    } else if (err && err.message === "doc_invalid") {
+      setAuthError(t("err_doc_invalid"));
+    } else {
+      console.error("Driver auth error:", err);
+      setAuthError(authErrorText(err));
+    }
   } finally {
     submit.disabled = false;
   }
 }
 
 async function DriverSignOut() {
-  // Stop the GPS watch, then take the car off the map before the token goes away.
+  
   stopDriverGpsWatch();
 
   if (driverUser && driverPublishedProvince && window.removeDriverLive) {
@@ -1469,13 +1567,207 @@ async function DriverSignOut() {
   if (window.driverAuth) await window.driverAuth.signOut();
 }
 
-// Called by firebase-data.js whenever the sign-in state changes (including on page load)
+let incomingCall = null;
+let stopCallWatch = null;
+
+let activeCallId = null;
+let callWatchOff = null;
+let callAccepted = false;
+
+let patientMarker = null;
+let audioCtx = null;
+
+function shouldTrackBusyAmbulance(province, id) {
+  if (!id) return false;
+  if (id === getDriverId()) return true;          // driver's own car
+  if (activeCallId && activeCallId === id) return true; // requesting patient
+  return false;
+}
+window.shouldTrackBusyAmbulance = shouldTrackBusyAmbulance;
+
+function setCallStatusText(title, text) {
+  const tEl = document.getElementById("callStatusTitle");
+  const xEl = document.getElementById("callStatusText");
+  if (tEl) tEl.textContent = title || "";
+  if (xEl) xEl.textContent = text || "";
+}
+
+function OpenCallStatus(title, text) {
+  setCallStatusText(title, text);
+  const bd = document.getElementById("callStatusBackdrop");
+  if (bd) bd.hidden = false;
+}
+
+async function CallOnSystem() {
+  if (!selectedAmbulance || !locfound) {
+    alert(t("alert_need_start"));
+    return;
+  }
+  if (!window.callApi) {
+    alert(t("call_failed"));
+    return;
+  }
+
+  activeCallId = selectedAmbulance.id;
+  callAccepted = false;
+
+  try {
+    await window.callApi.sendCall(activeCallId, { lat: locfound.lat, lng: locfound.lng });
+  } catch (e) {
+    console.error("Send call failed:", e);
+    alert(t("call_failed"));
+    return;
+  }
+
+  OpenCallStatus(t("call_sent_title"), t("call_sent_text"));
+
+  if (callWatchOff) callWatchOff();
+  callWatchOff = window.watchCall(activeCallId, (call) => {
+    if (!call || callAccepted) return;
+    if (call.status === "accepted") {
+      callAccepted = true;
+      setCallStatusText(t("call_accepted_title"), t("call_accepted_text"));
+      if (selectedAmbulance && selectedAmbulance.id === activeCallId) {
+        RouteToAmbulance(selectedAmbulance.pos, selectedAmbulance.name, activeCardElement);
+      }
+    }
+  });
+}
+
+async function CloseCallStatus() {
+  const bd = document.getElementById("callStatusBackdrop");
+  if (bd) bd.hidden = true;
+
+  if (callWatchOff) { callWatchOff(); callWatchOff = null; }
+
+  if (!callAccepted && activeCallId && window.callApi) {
+    try { await window.callApi.clearCall(activeCallId); } catch (e) {}
+  }
+
+  activeCallId = null;
+  callAccepted = false;
+}
+
+function playIncomingChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    const now = audioCtx.currentTime;
+    [0, 0.22, 0.44].forEach((offset) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.25, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.18);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.2);
+    });
+  } catch (e) {}
+}
+
+function HandleIncomingCall(call) {
+  const panel = document.getElementById("incomingCallPanel");
+  if (!panel) return;
+
+  if (!call || call.status !== "pending") {
+    incomingCall = null;
+    panel.hidden = true;
+    return;
+  }
+
+  const isNewCall = !incomingCall || incomingCall.createdAt !== call.createdAt;
+  incomingCall = call;
+
+  const info = document.getElementById("incomingCallInfo");
+  if (info && Array.isArray(simulatedPos)) {
+    const meters = Math.round(
+      L.latLng(simulatedPos[0], simulatedPos[1])
+        .distanceTo(L.latLng(call.fromLat, call.fromLng))
+    );
+    info.textContent = t("driver_incoming_info", { m: meters });
+  }
+
+  panel.hidden = false;
+  if (isNewCall) playIncomingChime();
+}
+
+function hideIncomingCall() {
+  incomingCall = null;
+  const panel = document.getElementById("incomingCallPanel");
+  if (panel) panel.hidden = true;
+}
+
+async function DriverAcceptCall() {
+  if (!incomingCall) return;
+  const call = incomingCall;
+  hideIncomingCall();
+
+  if (window.callApi && driverUser) {
+    try { await window.callApi.acceptCall(driverUser.uid); } catch (e) {}
+  }
+
+  const statusEl = document.getElementById("driverStatus");
+  if (statusEl) statusEl.value = "busy";
+  saveDriverProfile();
+  UpdateDriverStatus(false);
+
+  routeDriverToPatient(call.fromLat, call.fromLng);
+}
+
+function routeDriverToPatient(lat, lng) {
+  if (!window.L || !L.Routing) {
+    alert(t("alert_routing_lib"));
+    return;
+  }
+
+  if (patientMarker) {
+    map.removeLayer(patientMarker);
+    patientMarker = null;
+  }
+  patientMarker = L.circleMarker([lat, lng], {
+    radius: 9,
+    color: "#ffffff",
+    weight: 3,
+    opacity: 1,
+    fillColor: "#ef4444",
+    fillOpacity: 1
+  }).addTo(map);
+
+  if (routingControl) {
+    map.removeControl(routingControl);
+    routingControl = null;
+  }
+
+  routingControl = L.Routing.control({
+    waypoints: [L.latLng(simulatedPos[0], simulatedPos[1]), L.latLng(lat, lng)],
+    routeWhileDragging: false,
+    addWaypoints: false,
+    draggableWaypoints: false,
+    fitSelectedRoutes: true,
+    showAlternatives: false,
+    createMarker: function () { return null; },
+    lineOptions: {
+      styles: [{ color: '#3b82f6', opacity: 1, weight: 8, lineCap: 'round', lineJoin: 'round' }]
+    }
+  });
+
+  routingControl.addTo(map);
+}
+
 window.onDriverAuthChanged = async function (user) {
   if (!user) {
     driverUser = null;
     driverPublishedProvince = null;
     stopDriverGpsWatch();
     document.body.classList.remove("driver-mode");
+    if (stopCallWatch) { stopCallWatch(); stopCallWatch = null; }
+    hideIncomingCall();
     renderPotholes();
     return;
   }
@@ -1502,6 +1794,10 @@ window.onDriverAuthChanged = async function (user) {
   if (window.watchPotholesForProvince) {
     window.watchPotholesForProvince(potholeProvinceForReport() || currentProvince);
   }
+  if (window.watchCall) {
+    if (stopCallWatch) stopCallWatch();
+    stopCallWatch = window.watchCall(user.uid, HandleIncomingCall);
+  }
   renderPotholes();
 };
 
@@ -1513,7 +1809,7 @@ function syncDriverCarToState(province, car) {
   const list = globalTransportData[province];
   const idx = list.findIndex((item) => item.id === car.id);
 
-  if (car.status === "available") {
+  if (car.status !== "offline") {
     if (idx >= 0) list[idx] = car;
     else list.push(car);
   } else if (idx >= 0) {
@@ -1556,7 +1852,7 @@ function UpdateDriverStatus(shouldPan = false) {
     pos: [...simulatedPos]
   };
 
-  // Moved to another province, or went offline: take the old live node down
+  
   if (driverPublishedProvince && (driverPublishedProvince !== province || status === "offline")) {
     if (typeof window.removeDriverLive === "function") {
       window.removeDriverLive(driverPublishedProvince, car.id);
@@ -1624,7 +1920,7 @@ function PublishDriverNow() {
   }
 }
 
-/* ---- Driver care info: oxygen, equipment, medication ---- */
+
 
 const CARE_EQUIPMENT = ["aed", "ecg", "suction", "ventilator", "splint"];
 const CARE_MAX_MEDS = 20;
@@ -1686,7 +1982,7 @@ function AddMedRow(med) {
   applyStaticTranslations();
 }
 
-// Returns null when the driver has declared nothing (so nothing is stored or published)
+
 function collectCare() {
   const oxygenEl = document.getElementById("careOxygen");
   if (!oxygenEl) return null;

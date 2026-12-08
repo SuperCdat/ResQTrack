@@ -22,10 +22,10 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 const rtdb = getDatabase(app, "https://resqtrack-10d06-default-rtdb.asia-southeast1.firebasedatabase.app");
 
-/* ---- Static catalog: Firestore (1 doc), re-read only when catalogVersion changes ---- */
+
 
 const CACHE_KEY = "resqtrack-catalog";
-const CATALOG_TIMEOUT_MS = 15000; // increased from 4000 — slow networks get more room
+const CATALOG_TIMEOUT_MS = 15000; 
 
 function readCatalogCache() {
   try {
@@ -35,14 +35,14 @@ function readCatalogCache() {
   return null;
 }
 
-// Only valid when we already know the current version from Firebase
+
 function cachedCatalog(version) {
   const c = readCatalogCache();
   if (c && version && c.v === version) return c.data;
   return null;
 }
 
-// Any cached data, regardless of version — used as the offline fallback
+
 function anyCachedCatalog() {
   const c = readCatalogCache();
   return c ? c.data : null;
@@ -98,9 +98,9 @@ onValue(ref(rtdb, "catalogVersion"), async (snap) => {
   }
 }, (err) => fallbackToLocal(err));
 
-// Show last session's data instantly while Firebase responds. Runs as a
-// macro-task so all module-level `let`s (liveProvince, onProvinceLoaded, …)
-// are initialized before `applyCatalog` → `loadProvinceData` runs.
+
+
+
 setTimeout(() => {
   if (catalogShown) return;
   const data = anyCachedCatalog();
@@ -123,7 +123,7 @@ onValue(ref(rtdb, "catalogVersion"), async (snap) => {
   }
 }, (err) => fallbackToLocal(err));
 
-/* ---- Live positions & driver info: RTDB, only the province on screen ---- */
+
 
 let liveProvince = null;
 let liveRef = null;
@@ -140,8 +140,32 @@ function syncRemoteDriverNode(province, id, payload) {
   const status = payload.status || "available";
   const idx = list.findIndex((a) => a.id === id);
 
-  if (status !== "available") {
-    if (idx >= 0) {
+    if (status !== "available") {
+    const track =
+      typeof window.shouldTrackBusyAmbulance === "function" &&
+      window.shouldTrackBusyAmbulance(province, id);
+
+    if (track) {
+      if (idx >= 0) {
+        list[idx].pos = [payload.lat, payload.lng];
+        if (payload.name) list[idx].name = payload.name;
+        if (payload.phonenumber) list[idx].phonenumber = payload.phonenumber;
+        list[idx].status = status;
+        list[idx].care = payload.care || null;
+      } else {
+        list.push({
+          id,
+          name: payload.name || `Xe trực tuyến (${id.slice(-4)})`,
+          phonenumber: payload.phonenumber || "",
+          status,
+          care: payload.care || null,
+          pos: [payload.lat, payload.lng]
+        });
+      }
+      if (province === currentProvince && typeof loadProvinceData === "function") {
+        loadProvinceData(province);
+      }
+    } else if (idx >= 0) {
       list.splice(idx, 1);
       if (province === currentProvince && typeof loadProvinceData === "function") {
         loadProvinceData(province);
@@ -163,7 +187,7 @@ function syncRemoteDriverNode(province, id, payload) {
         renderInfoBox();
       }
       if (typeof addAmblist === "function") {
-        addAmblist(list);
+        addAmblist(list.filter((a) => !a.status || a.status === "available"));
       }
     }
   } else {
@@ -226,14 +250,22 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-/* ---- Driver accounts: only drivers sign in; normal users never need an account ---- */
+
 
 window.driverAuth = {
   signIn: (email, password) => signInWithEmailAndPassword(auth, email, password),
 
   async signUp(email, password, profile) {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await set(ref(rtdb, `drivers/${cred.user.uid}`), profile);
+    const { idCard, facePhoto, ...publicProfile } = profile;
+    await set(ref(rtdb, `drivers/${cred.user.uid}`), {
+      ...publicProfile,
+      verification: {
+        idCard: idCard || null,
+        facePhoto: facePhoto || null,
+        submittedAt: Date.now()
+      }
+    });
     return cred;
   },
 
@@ -244,6 +276,37 @@ window.driverAuth = {
   },
 
   saveProfile: (uid, profile) => set(ref(rtdb, `drivers/${uid}`), profile)
+};
+
+window.callApi = {
+  async sendCall(ambulanceId, from) {
+    if (!ambulanceId) throw new Error("missing ambulance id");
+    await set(ref(rtdb, `calls/${ambulanceId}`), {
+      ambulanceId,
+      fromLat: from.lat,
+      fromLng: from.lng,
+      status: "pending",
+      createdAt: Date.now(),
+      acceptedAt: 0
+    });
+  },
+  async acceptCall(ambulanceId) {
+    await update(ref(rtdb, `calls/${ambulanceId}`), {
+      status: "accepted",
+      acceptedAt: Date.now()
+    });
+  },
+  async clearCall(ambulanceId) {
+    await remove(ref(rtdb, `calls/${ambulanceId}`));
+  }
+};
+
+window.watchCall = (ambulanceId, cb) => {
+  if (!ambulanceId) return () => {};
+  const r = ref(rtdb, `calls/${ambulanceId}`);
+  const handler = (snap) => cb(snap.val());
+  onValue(r, handler);
+  return () => off(r, "value", handler);
 };
 
 onAuthStateChanged(auth, (user) => {
@@ -258,7 +321,7 @@ window.removeDriverLive = async (province, carId) => {
   }
 };
 
-// A driver whose tab closes or loses connection disappears from the map by itself
+
 let disconnectPath = null;
 
 window.pushDriverLivePos = async (province, carId, lat, lng, meta = null) => {
@@ -290,7 +353,7 @@ window.pushDriverLivePos = async (province, carId, lat, lng, meta = null) => {
   }
 };
 
-/* ---- Pothole reports: RTDB, per province (drivers only) ---- */
+
 
 let potholesRef = null;
 let potholesProvince = null;
