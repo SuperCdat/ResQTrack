@@ -10,7 +10,6 @@ let lastRouteMetrics = null;
 let locationRequestId = 0;
 let activeLocateCleanup = null;
 
-// [FIX] Khai báo sớm các biến dùng chung để tránh lỗi TDZ (let dùng trước khi khai báo)
 let routingControl = null;
 let activeCardElement = null;
 let driverUser = null;
@@ -24,7 +23,6 @@ function ZoomOut() {
   map.zoomOut();
 }
 
-// [FIX] Hủy yêu cầu định vị đang chờ + gỡ listener cũ (trước đây listener "once" bị treo)
 function cancelLocate() {
   locationRequestId++;
   findingLocation = false;
@@ -64,7 +62,6 @@ function ToggleDriverDrawer(event) {
   menu.classList.toggle("collapsed");
 }
 
-// [FIX] Escape HTML: tên xe do tài xế nhập, Leaflet tooltip dùng innerHTML -> nguy cơ XSS
 function escapeHtml(str) {
   return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;",
@@ -73,6 +70,10 @@ function escapeHtml(str) {
     '"': "&quot;",
     "'": "&#39;"
   }[c]));
+}
+
+function normalizePhone(raw) {
+  return String(raw || "").replace(/[^\d+]/g, "");
 }
 
 function ambulanceTooltipHtml(provinceName, name) {
@@ -119,7 +120,6 @@ function applyVectorTheme(isDark) {
 }
 
 
-// Lưu ý: key phía client luôn bị lộ -> hãy giới hạn theo domain (referrer) trong dashboard CARTO
 const CARTO_KEY = "cb1_5fwb_1_daad9535186f86343eb1a022";
 const LABEL_TILES = `https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png?key=${CARTO_KEY}`;
 
@@ -243,7 +243,6 @@ function finishSaveSat() {
   if (btn) btn.disabled = false;
 }
 
-// [FIX] Nếu service worker không phản hồi, tự mở khóa nút thay vì bị kẹt "busy" vĩnh viễn
 function armSatWatchdog() {
   clearTimeout(saveSatWatchdog);
   saveSatWatchdog = setTimeout(() => {
@@ -278,7 +277,6 @@ async function SaveSatelliteArea() {
   const zStart = Math.min(Math.round(map.getZoom()), maxZ);
   const urls = [];
 
-  // [FIX] Trước đây z0 >= 18 khiến cùng một mức zoom bị liệt kê lặp lại nhiều lần
   for (let z = zStart; z <= maxZ && z < zStart + SAT_ZOOM_LEVELS; z++) {
     const remaining = SAT_TOTAL_CAP - urls.length;
     if (remaining <= 0) break;
@@ -375,8 +373,6 @@ const HAZARD_MIN_PIXEL_GAP = 30;
 const HAZARD_SPREAD_RADIUS_PX = 22;
 const HAZARD_ROUTE_DISTANCE_M = 35;
 
-// [FIX] Chỉ đăng ký lại listener hazard khi tỉnh thật sự đổi
-// (trước đây mỗi lần GPS nhúc nhích >8m lại subscribe lại toàn bộ)
 function watchPotholes(province, force = false) {
   if (!province || typeof window.watchPotholesForProvince !== "function") return;
   if (!force && province === lastWatchedPotholeProvince) return;
@@ -426,7 +422,6 @@ function loadLocalData() {
     .then(applyCatalog)
     .catch(error => {
       console.error("Error loading transportation data:", error);
-      // [FIX] Lỗi tải dữ liệu thì phải tắt thanh loading
       const bar = document.getElementById("loadbar");
       if (bar) bar.hidden = true;
     });
@@ -461,7 +456,6 @@ function loadProvinceData(provinceName) {
 
     const isOwnCar = !!allData[i].id && allData[i].id === getDriverId();
 
-    // [FIX] escape HTML để chặn XSS qua tên xe
     marker.bindTooltip(ambulanceTooltipHtml(provinceName, allData[i].name), {
       direction: "bottom",
       permanent: true,
@@ -487,7 +481,6 @@ function detectClosestProvince(userLatLng) {
   let minDistance = Infinity;
 
   for (let province in globalTransportData) {
-    // [FIX] bỏ qua phần tử thiếu pos để không bị crash
     const ambList = (globalTransportData[province] || []).filter(
       (item) => item && Array.isArray(item.pos) && item.pos.length >= 2
     );
@@ -531,6 +524,26 @@ function clearLocationLayers() {
   locaccuracy = null;
 }
 
+function clearUserSelectedPoint() {
+  if (!driverUser) return;
+
+  if (routingControl) {
+    map.removeControl(routingControl);
+    routingControl = null;
+  }
+  selectedAmbulance = null;
+  lastRouteMetrics = null;
+  if (typeof CloseInfoBox === "function") CloseInfoBox();
+
+  clearLocationLayers();
+  locfound = null;
+  locfoundaccuracy = 0;
+
+  try { localStorage.removeItem(LAST_LOC_KEY); } catch (e) {}
+
+  if (currentProvince) loadProvinceData(currentProvince);
+}
+
 function saveLastLocation() {
   if (!locfound) return;
   try {
@@ -544,7 +557,6 @@ function saveLastLocation() {
   } catch (e) {}
 }
 
-// [FIX] Lưu lại zoom sau khi bản đồ dừng hẳn (flyTo xong), tránh lưu zoom giữa chừng
 let saveLocTimer = null;
 map.on("moveend", () => {
   clearTimeout(saveLocTimer);
@@ -584,7 +596,6 @@ function setUserLocation(latlng, accuracy = null, opts = {}) {
   }
 
   map.addLayer(loc);
-  // [FIX] Phải add layer vào map TRƯỚC rồi mới openPopup (nếu không popup không bao giờ mở)
   if (!restore) loc.openPopup();
 
   saveLastLocation();
@@ -637,7 +648,6 @@ function FindLocation() {
 
   const requestId = ++locationRequestId;
 
-  // [FIX] Gỡ cả hai listener khi một trong hai kích hoạt (trước đây listener còn lại bị treo)
   const cleanup = () => {
     map.off("locationfound", onFound);
     map.off("locationerror", onError);
@@ -762,13 +772,11 @@ let etaRouter = null;
 const ETA_CACHE_MAX = 300;
 const ETA_CONCURRENCY = 4;
 
-// [FIX] Làm tròn tọa độ (~11m) để cache trúng nhiều hơn khi xe di chuyển nhẹ
 function etaCacheKey(start, pos) {
   return start.lat.toFixed(4) + "," + start.lng.toFixed(4) + "|" +
     Number(pos[0]).toFixed(4) + "," + Number(pos[1]).toFixed(4);
 }
 
-// [FIX] Giới hạn kích thước cache (trước đây tăng vô hạn khi xe cập nhật vị trí liên tục)
 function cacheRouteMetrics(key, metrics) {
   if (Object.keys(routeMetricsCache).length >= ETA_CACHE_MAX) routeMetricsCache = {};
   routeMetricsCache[key] = metrics;
@@ -828,7 +836,6 @@ function calculateAllAmbulancesETA(ambulanceData, preserveSelection = false) {
 
   updateAmbulanceListUIWithETA(items, preserveSelection);
 
-  // [FIX] Giới hạn số request OSRM chạy song song + dừng sớm nếu đã có yêu cầu mới hơn
   const pendingItems = items.filter((it) => it.pending);
   let cursor = 0;
 
@@ -866,9 +873,6 @@ const HAZARD_PENALTIES = {
   pothole: 0.8
 };
 
-// [FIX] Tính khoảng cách tới ĐOẠN thẳng của tuyến (không chỉ tới các đỉnh).
-// Trước đây đường thẳng dài có ít đỉnh sẽ bỏ sót hazard nằm giữa 2 đỉnh.
-// Có thêm bước lọc bounding box để nhanh hơn.
 function calculateRouteHazardPenalties(coordinates) {
   const empty = () => ({ totalPenaltyMins: 0, hazardCount: 0, details: [] });
 
@@ -905,7 +909,6 @@ function calculateRouteHazardPenalties(coordinates) {
     if (h.id !== undefined && h.id !== null && encounteredHazards.has(h.id)) return;
 
     const hp = crs.project(L.latLng(h.lat, h.lng));
-    // Mercator kéo giãn theo 1/cos(lat) nên ngưỡng mét phải nhân tương ứng
     const limit = HAZARD_ROUTE_DISTANCE_M / Math.cos(h.lat * Math.PI / 180);
 
     if (hp.x < minX - limit || hp.x > maxX + limit || hp.y < minY - limit || hp.y > maxY + limit) return;
@@ -1040,7 +1043,6 @@ function RouteToAmbulance(ambulancePos, ambulanceName, cardElement) {
   routingControl.addTo(map);
 }
 
-// [FIX] Gom việc xóa marker hazard về một chỗ (dùng khi đổi ngôn ngữ / đăng nhập / đăng xuất)
 function clearPotholeMarkers() {
   for (const id in potholeMarkers) {
     map.removeLayer(potholeMarkers[id]);
@@ -1416,7 +1418,7 @@ async function ReportAtCurrentPos(type) {
     setReportStatus(t("report_sent"), "var(--success)");
   } catch (e) {
     console.error("Report failed:", e);
-    lastPotholeReportAt = 0; // [FIX] báo lỗi thì cho phép thử lại ngay, không bị chặn 10s
+    lastPotholeReportAt = 0;
     setReportStatus(t("report_failed"), "var(--danger)");
   }
 }
@@ -1447,7 +1449,6 @@ function checkNearbyPotholes() {
   if (!Array.isArray(simulatedPos) || simulatedPos.length < 2) return;
   if (typeof showPotholeVerifyToast !== "function") return;
 
-  // [FIX] Dùng cùng tỉnh với nơi dữ liệu hazard đang được theo dõi/hiển thị
   const province = potholeProvinceForReport();
   if (!province) return;
 
@@ -1456,7 +1457,7 @@ function checkNearbyPotholes() {
 
   const me = L.latLng(simulatedPos[0], simulatedPos[1]);
   const now = Date.now();
-  const cooldowns = getPotholeCooldowns(); // [FIX] đọc localStorage một lần thay vì mỗi hazard
+  const cooldowns = getPotholeCooldowns();
 
   for (const p of list) {
     if (typeof p.lat !== "number" || typeof p.lng !== "number") continue;
@@ -1466,7 +1467,6 @@ function checkNearbyPotholes() {
     const cd = cooldowns[p.id] || 0;
     if (cd && now - cd < POTHOLE_DISMISS_COOLDOWN_MS) continue;
 
-    // [FIX] Không bật lại toast cho cùng một hazard liên tục mỗi lần GPS cập nhật
     const shownAt = potholeToastShownAt[p.id] || 0;
     if (now - shownAt < POTHOLE_TOAST_REPEAT_MS) continue;
 
@@ -1566,6 +1566,7 @@ function startDriverGpsWatch() {
         firstFix = false;
         userPannedMap = false;
         followDriverMap = true;
+        clearUserSelectedPoint();
         UpdateDriverStatus(false);
         if (typeof map !== "undefined" && map) {
           map.flyTo(simulatedPos, Math.max(map.getZoom(), 15));
@@ -1635,8 +1636,8 @@ function setAuthMode(mode) {
   document.getElementById("authSignupFields").hidden = !signup;
   document.getElementById("authName").required = signup;
   document.getElementById("authPhone").required = signup;
-  document.getElementById("authIdCard").required = signup;
-  document.getElementById("authFace").required = signup;
+  document.getElementById("authMedicalUnit").required = signup;
+  document.getElementById("authLicensePlate").required = signup;
   document.getElementById("authPassword").autocomplete = signup ? "new-password" : "current-password";
   document.getElementById("authTitle").dataset.i18n = signup ? "auth_title_signup" : "auth_title_signin";
   document.getElementById("authSubmit").dataset.i18n = signup ? "auth_submit_signup" : "auth_submit_signin";
@@ -1671,6 +1672,8 @@ function CloseAuth() {
   document.getElementById("authBackdrop").hidden = true;
   document.getElementById("authForm").reset();
   setAuthError("");
+  setDocPreview("idCard", null);
+  setDocPreview("facePhoto", null);
 }
 
 function authErrorText(err) {
@@ -1735,6 +1738,8 @@ function locateProvinceForSignup() {
 
 const AUTH_DOC_MAX_BYTES = 5 * 1024 * 1024;
 
+const authDocs = { idCard: null, facePhoto: null };
+
 function compressImage(file, maxSize = 800, quality = 0.7) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1762,7 +1767,67 @@ function compressImage(file, maxSize = 800, quality = 0.7) {
   });
 }
 
+function setDocPreview(kind, dataUrl) {
+  const ids = kind === "idCard"
+    ? { input: "authIdCard", preview: "authIdCardPreview", ph: "authIdCardPlaceholder" }
+    : { input: "authFace",   preview: "authFacePreview",   ph: "authFacePlaceholder" };
+
+  const inputEl = document.getElementById(ids.input);
+  const picker  = inputEl ? inputEl.closest(".file-picker") : null;
+  const wrap    = document.getElementById(ids.preview);
+  const ph      = document.getElementById(ids.ph);
+
+  authDocs[kind] = dataUrl || null;
+
+  if (dataUrl) {
+    if (wrap) {
+      const img = wrap.querySelector("img");
+      if (img) img.src = dataUrl;
+      wrap.hidden = false;
+    }
+    if (ph) ph.hidden = true;
+    if (picker) picker.classList.add("has-file");
+  } else {
+    if (wrap) {
+      wrap.hidden = true;
+      const img = wrap.querySelector("img");
+      if (img) img.removeAttribute("src");
+    }
+    if (ph) ph.hidden = false;
+    if (picker) picker.classList.remove("has-file");
+  }
+}
+
+async function handleDocChange(kind, file) {
+  setAuthError("");
+
+  const inputId = kind === "idCard" ? "authIdCard" : "authFace";
+  const inputEl = document.getElementById(inputId);
+
+  if (!file) { setDocPreview(kind, null); return; }
+
+  if (file.size > AUTH_DOC_MAX_BYTES) {
+    setAuthError(t("err_doc_too_large"));
+    if (inputEl) inputEl.value = "";
+    setDocPreview(kind, null);
+    return;
+  }
+
+  try {
+    const dataUrl = await compressImage(file);
+    setDocPreview(kind, dataUrl);
+  } catch (e) {
+    setAuthError(t("err_doc_invalid"));
+    if (inputEl) inputEl.value = "";
+    setDocPreview(kind, null);
+  }
+}
+
 async function readVerificationDocs() {
+  if (authDocs.idCard && authDocs.facePhoto) {
+    return { idCard: authDocs.idCard, facePhoto: authDocs.facePhoto };
+  }
+
   const idEl = document.getElementById("authIdCard");
   const faceEl = document.getElementById("authFace");
   const idFile = idEl && idEl.files ? idEl.files[0] : null;
@@ -1779,6 +1844,18 @@ async function readVerificationDocs() {
   ]);
   return { idCard, facePhoto };
 }
+
+(function wireDocInputs() {
+  const bind = (kind, id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      handleDocChange(kind, el.files && el.files[0]);
+    });
+  };
+  bind("idCard", "authIdCard");
+  bind("facePhoto", "authFace");
+})();
 
 async function SubmitAuth(event) {
   event.preventDefault();
@@ -1797,8 +1874,6 @@ async function SubmitAuth(event) {
 
   try {
     if (authMode === "signup") {
-      // [FIX] Kiểm tra/nén ảnh TRƯỚC (nhanh, cục bộ) rồi mới chờ GPS (tối đa 8s),
-      // để báo lỗi thiếu/sai file ngay thay vì bắt người dùng chờ định vị xong mới biết
       const docs = await readVerificationDocs();
 
       const hint = document.getElementById("authHint");
@@ -1811,7 +1886,9 @@ async function SubmitAuth(event) {
 
       await window.driverAuth.signUp(email, password, {
         name: document.getElementById("authName").value.trim(),
+        medicalUnit: document.getElementById("authMedicalUnit").value.trim(),
         phone: document.getElementById("authPhone").value.trim(),
+        licensePlate: document.getElementById("authLicensePlate").value.trim(),
         province: province,
         idCard: docs.idCard,
         facePhoto: docs.facePhoto
@@ -1864,6 +1941,12 @@ let callAccepted = false;
 let patientMarker = null;
 let audioCtx = null;
 
+let pendingCallTargetId = null;
+const USER_PHONE_KEY = "resqtrack-user-phone";
+
+let driverCompleteState = 0;
+let driverCompleteResetTimer = null;
+
 function shouldTrackBusyAmbulance(province, id) {
   if (!id) return false;
   if (id === getDriverId()) return true;
@@ -1885,7 +1968,7 @@ function OpenCallStatus(title, text) {
   if (bd) bd.hidden = false;
 }
 
-async function CallOnSystem() {
+function CallOnSystem() {
   if (!selectedAmbulance || !locfound) {
     alert(t("alert_need_start"));
     return;
@@ -1895,34 +1978,87 @@ async function CallOnSystem() {
     return;
   }
 
-  activeCallId = selectedAmbulance.id;
+  pendingCallTargetId = selectedAmbulance.id;
+
+  const input = document.getElementById("callPhoneInput");
+  const err = document.getElementById("callPhoneError");
+  if (err) err.textContent = "";
+  if (input) {
+    try { input.value = localStorage.getItem(USER_PHONE_KEY) || ""; } catch (e) {}
+  }
+
+  const bd = document.getElementById("callPhoneBackdrop");
+  if (bd) bd.hidden = false;
+  if (input) input.focus();
+}
+
+function CloseCallPhonePrompt() {
+  const bd = document.getElementById("callPhoneBackdrop");
+  if (bd) bd.hidden = true;
+  pendingCallTargetId = null;
+  const err = document.getElementById("callPhoneError");
+  if (err) err.textContent = "";
+}
+
+async function SubmitCallPhone(event) {
+  event.preventDefault();
+
+  const input = document.getElementById("callPhoneInput");
+  const err = document.getElementById("callPhoneError");
+  const phone = normalizePhone(input ? input.value.trim() : "");
+
+  if (!phone || phone.length < 8 || phone.length > 15) {
+    if (err) err.textContent = t("call_phone_invalid");
+    return;
+  }
+
+  try { localStorage.setItem(USER_PHONE_KEY, phone); } catch (e) {}
+
+  const targetId = pendingCallTargetId;
+  CloseCallPhonePrompt();
+  if (!targetId) return;
+
+  await sendCallToAmbulance(targetId, phone);
+}
+
+async function sendCallToAmbulance(ambulanceId, fromPhone) {
+  if (!locfound) {
+    alert(t("alert_need_start"));
+    return;
+  }
+  if (!window.callApi) {
+    alert(t("call_failed"));
+    return;
+  }
+
+  activeCallId = ambulanceId;
   callAccepted = false;
 
   try {
-    await window.callApi.sendCall(activeCallId, { lat: locfound.lat, lng: locfound.lng });
+    await window.callApi.sendCall(ambulanceId, {
+      lat: locfound.lat,
+      lng: locfound.lng,
+      phone: fromPhone
+    });
   } catch (e) {
     console.error("Send call failed:", e);
-    activeCallId = null; // [FIX] gửi thất bại thì không được giữ id (nếu không xe đó bị coi là đang theo dõi busy)
     alert(t("call_failed"));
     return;
   }
 
   OpenCallStatus(t("call_sent_title"), t("call_sent_text"));
 
-  if (callWatchOff) { callWatchOff(); callWatchOff = null; }
-
-  if (typeof window.watchCall === "function") {
-    callWatchOff = window.watchCall(activeCallId, (call) => {
-      if (!call || callAccepted) return;
-      if (call.status === "accepted") {
-        callAccepted = true;
-        setCallStatusText(t("call_accepted_title"), t("call_accepted_text"));
-        if (selectedAmbulance && selectedAmbulance.id === activeCallId) {
-          RouteToAmbulance(selectedAmbulance.pos, selectedAmbulance.name, activeCardElement);
-        }
+  if (callWatchOff) callWatchOff();
+  callWatchOff = window.watchCall(activeCallId, (call) => {
+    if (!call || callAccepted) return;
+    if (call.status === "accepted") {
+      callAccepted = true;
+      setCallStatusText(t("call_accepted_title"), t("call_accepted_text"));
+      if (selectedAmbulance && selectedAmbulance.id === activeCallId) {
+        RouteToAmbulance(selectedAmbulance.pos, selectedAmbulance.name, activeCardElement);
       }
-    });
-  }
+    }
+  });
 }
 
 async function CloseCallStatus() {
@@ -1984,6 +2120,20 @@ function HandleIncomingCall(call) {
     info.textContent = t("driver_incoming_info", { m: meters });
   }
 
+  const cbBtn = document.getElementById("incomingCallCallback");
+  const phoneSpan = document.getElementById("incomingCallPhone");
+  const phone = normalizePhone(call.fromPhone);
+  if (phoneSpan) phoneSpan.textContent = phone ? " " + phone : "";
+  if (cbBtn) {
+    if (phone) {
+      cbBtn.href = "tel:" + phone;
+      cbBtn.hidden = false;
+    } else {
+      cbBtn.removeAttribute("href");
+      cbBtn.hidden = true;
+    }
+  }
+
   panel.hidden = false;
   if (isNewCall) playIncomingChime();
 }
@@ -1999,6 +2149,10 @@ async function DriverAcceptCall() {
   const call = incomingCall;
   hideIncomingCall();
 
+  hideIncomingCall();
+  resetDriverCompleteButton();
+  renderPotholes();
+
   if (window.callApi && driverUser) {
     try { await window.callApi.acceptCall(driverUser.uid); } catch (e) {}
   }
@@ -2009,19 +2163,6 @@ async function DriverAcceptCall() {
   UpdateDriverStatus(false);
 
   routeDriverToPatient(call.fromLat, call.fromLng);
-}
-
-// [FIX] Dọn điểm bệnh nhân + tuyến đường của tài xế (khi đăng xuất / hết bận)
-function clearPatientRoute() {
-  if (!patientMarker) return;
-
-  map.removeLayer(patientMarker);
-  patientMarker = null;
-
-  if (routingControl) {
-    map.removeControl(routingControl);
-    routingControl = null;
-  }
 }
 
 function routeDriverToPatient(lat, lng) {
@@ -2035,12 +2176,8 @@ function routeDriverToPatient(lat, lng) {
     patientMarker = null;
   }
   patientMarker = L.circleMarker([lat, lng], {
-    radius: 9,
-    color: "#ffffff",
-    weight: 3,
-    opacity: 1,
-    fillColor: "#ef4444",
-    fillOpacity: 1
+    radius: 9, color: "#ffffff", weight: 3, opacity: 1,
+    fillColor: "#ef4444", fillOpacity: 1
   }).addTo(map);
 
   if (routingControl) {
@@ -2054,24 +2191,81 @@ function routeDriverToPatient(lat, lng) {
     addWaypoints: false,
     draggableWaypoints: false,
     fitSelectedRoutes: true,
-    showAlternatives: true,
+    showAlternatives: false,
     createMarker: function () { return null; },
     lineOptions: {
-      missingRouteTolerance: 0,
-      styles: [
-        { color: '#1e40af', opacity: 0.9, weight: 9, lineCap: 'round', lineJoin: 'round' },
-        { color: '#3b82f6', opacity: 1, weight: 6, lineCap: 'round', lineJoin: 'round' }
-      ]
-    },
-    altLineOptions: {
-      styles: [
-        { color: '#64748b', opacity: 0.7, weight: 8, lineCap: 'round', lineJoin: 'round' },
-        { color: '#cbd5e1', opacity: 0.9, weight: 5, lineCap: 'round', lineJoin: 'round' }
-      ]
+      styles: [{ color: '#3b82f6', opacity: 1, weight: 8, lineCap: 'round', lineJoin: 'round' }]
     }
   });
 
   routingControl.addTo(map);
+
+  showDriverCompleteButton();
+}
+
+function showDriverCompleteButton() {
+  const btn = document.getElementById("driverCompleteBtn");
+  if (!btn) return;
+  clearTimeout(driverCompleteResetTimer);
+  driverCompleteState = 1;
+  btn.classList.remove("confirming");
+  btn.textContent = t("driver_complete_btn");
+  btn.hidden = false;
+}
+
+function resetDriverCompleteButton() {
+  clearTimeout(driverCompleteResetTimer);
+  driverCompleteResetTimer = null;
+  driverCompleteState = 0;
+  const btn = document.getElementById("driverCompleteBtn");
+  if (!btn) return;
+  btn.hidden = true;
+  btn.classList.remove("confirming");
+  btn.textContent = t("driver_complete_btn");
+}
+
+function DriverCompleteTrip() {
+  const btn = document.getElementById("driverCompleteBtn");
+  if (!btn) return;
+
+  if (driverCompleteState === 1) {
+    driverCompleteState = 2;
+    btn.classList.add("confirming");
+    btn.textContent = t("driver_confirm_btn");
+    clearTimeout(driverCompleteResetTimer);
+    driverCompleteResetTimer = setTimeout(() => {
+      if (driverCompleteState !== 2) return;
+      driverCompleteState = 1;
+      btn.classList.remove("confirming");
+      btn.textContent = t("driver_complete_btn");
+    }, 6000);
+    return;
+  }
+
+  if (driverCompleteState !== 2) return;
+
+  clearTimeout(driverCompleteResetTimer);
+
+  if (routingControl) {
+    map.removeControl(routingControl);
+    routingControl = null;
+  }
+  if (patientMarker) {
+    map.removeLayer(patientMarker);
+    patientMarker = null;
+  }
+
+  const statusEl = document.getElementById("driverStatus");
+  if (statusEl) statusEl.value = "available";
+  saveDriverProfile();
+  UpdateDriverStatus(false);
+
+  if (window.callApi && driverUser) {
+    window.callApi.clearCall(driverUser.uid).catch(() => {});
+  }
+
+  resetDriverCompleteButton();
+  setDriverMsg(t("driver_trip_done"), "var(--success)");
 }
 
 window.onDriverAuthChanged = async function (user) {
@@ -2087,8 +2281,6 @@ window.onDriverAuthChanged = async function (user) {
 
     if (wasDriver) {
       clearPatientRoute();
-      // [FIX] Xóa marker cũ để popup không còn nút "xóa hazard" của tài xế,
-      // và theo dõi lại hazard của tỉnh đang xem
       clearPotholeMarkers();
       watchPotholes(currentProvince, true);
     }
@@ -2105,7 +2297,6 @@ window.onDriverAuthChanged = async function (user) {
     console.warn("Could not load driver profile:", e);
   }
 
-  // [FIX] Người dùng có thể đã đăng xuất trong lúc đang tải profile
   if (driverUser !== user) return;
 
   document.getElementById("driverAccount").textContent = user.email;
@@ -2126,7 +2317,6 @@ window.onDriverAuthChanged = async function (user) {
     stopCallWatch = window.watchCall(user.uid, HandleIncomingCall);
   }
 
-  // [FIX] Tạo lại marker để popup có nút "xóa hazard" cho tài xế
   clearPotholeMarkers();
   renderPotholes();
 };
@@ -2189,7 +2379,6 @@ function UpdateDriverStatus(shouldPan = false) {
       window.removeDriverLive(oldProvince, car.id);
     }
 
-    // [FIX] Đổi tỉnh thì phải xóa xe khỏi danh sách tỉnh cũ (trước đây xe "ma" còn mãi)
     if (oldProvince !== province && Array.isArray(globalTransportData[oldProvince])) {
       globalTransportData[oldProvince] = globalTransportData[oldProvince].filter(
         (item) => item.id !== car.id
@@ -2209,9 +2398,6 @@ function UpdateDriverStatus(shouldPan = false) {
       care: car.care
     });
   }
-
-  // [FIX] Trước đây `return` sớm khi GPS đang chạy nên checkNearbyPotholes() KHÔNG BAO GIỜ
-  // được gọi khi theo dõi GPS thực tế. Giờ chỉ bỏ qua phần hiển thị thông báo.
   if (driverGpsWatchId === null) {
     if (status === "busy") {
       setDriverMsg(`Xe (${province}) đang bận - đã ẩn khỏi danh sách sẵn sàng.`, "var(--accent)");
@@ -2392,7 +2578,6 @@ function onCareChanged() {
         saveDriverProfile();
       }
 
-      // [FIX] Hết bận thì xóa điểm bệnh nhân + tuyến đường cũ
       if (id === "driverStatus" && el.value !== "busy") {
         clearPatientRoute();
       }
