@@ -5,9 +5,9 @@ const TILES_STREET  = `resqtrack-tiles-street-${VERSION}`;
 const TILES_SAT     = `resqtrack-tiles-sat-${VERSION}`;
 const TILE_CACHES   = [TILES_STREET, TILES_SAT];
 
-// Satellite cache limits — these tiles are big (30–100 KB each), so cap them.
-const SAT_MAX_ENTRIES = 2500;          // ~150–250 MB depending on tile weight
-const SAT_TRIM_TO     = 1800;          // evict down to this when over cap
+
+const SAT_MAX_ENTRIES = 2500;          
+const SAT_TRIM_TO     = 1800;          
 
 const SHELL_ASSETS = [
   "./",
@@ -21,15 +21,15 @@ const SHELL_ASSETS = [
   "./output-onlinepngtools.png"
 ];
 
-// Never cache — realtime, auth, or user-specific.
+
 const BYPASS_KEYWORDS = [
   "firebase", "firestore", "identitytoolkit", "securetoken", "mymemory", "osrm"
 ];
 
-// Street tiles get their own cache so satellite can't crowd them out.
+
 const STREET_HOSTS = ["tile.openstreetmap.org", "openfreemap.org"];
 
-// Satellite imagery + its dark label overlay (CARTO) — capped and evictable.
+
 const SAT_HOSTS = ["arcgisonline.com", "basemaps.cartocdn.com"];
 
 const CDN_HOSTS = ["unpkg.com", "gstatic.com", "fonts.googleapis.com"];
@@ -42,7 +42,7 @@ self.addEventListener("install", (event) => {
         cache.add(url).catch((e) => console.warn("[sw] cache miss", url, e))
       )
     );
-    // Ask the browser not to evict us under storage pressure.
+    
     if (self.navigator && self.navigator.storage && self.navigator.storage.persist) {
       self.navigator.storage.persist().catch(() => {});
     }
@@ -151,7 +151,7 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-/* ---- Prefetch handler: page asks us to save a batch of satellite tiles ---- */
+
 
 self.addEventListener("message", (event) => {
   const msg = event.data;
@@ -172,7 +172,7 @@ async function cacheTilesBatch(urls) {
         if (res) await cache.put(url, res);
       }
     } catch (e) {
-      // ignore single-tile failures — user just doesn't get that tile offline
+      
     }
     done++;
     if (done % 25 === 0 || done === urls.length) {
